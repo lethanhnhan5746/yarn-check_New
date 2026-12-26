@@ -11,6 +11,7 @@
   const cameraStatus = document.getElementById("camera-status");
   const reader = document.getElementById("reader");
   const cameraPreview = document.getElementById("camera-preview");
+  const capturedPhoto = document.getElementById("captured-photo");
   const lookupForm = document.getElementById("lookup-form");
   const codeInput = document.getElementById("code-input");
   const resultsPanel = document.getElementById("results-panel");
@@ -23,6 +24,7 @@
   let cameraStarting = false;
   let handlingCapture = false;
   let ocrWorker = null;
+  let photoUrl = null;
 
   function setStatus(element, message, isError) {
     element.textContent = message;
@@ -38,9 +40,9 @@
   }
 
   const categories = [
-    { sheet: "Yarn Required New", label: "Required for production", key: "yarnrequirednew" },
-    { sheet: "Yarn Not Required", label: "Not required for production", key: "yarnnotrequired" },
-    { sheet: "New Yarn Required", label: "New yarn for new production", key: "newyarnrequired" }
+    { sheet: "Yarn Required New", label: "Required for production", key: "yarnrequirednew", status: "required" },
+    { sheet: "Yarn Not Required", label: "Not required for production", key: "yarnnotrequired", status: "not-required" },
+    { sheet: "New Yarn Required", label: "New yarn for new production", key: "newyarnrequired", status: "required" }
   ];
 
   const displayFields = [
@@ -164,7 +166,7 @@
       const card = document.createElement("article");
       card.className = "result-card";
       const badge = document.createElement("span");
-      badge.className = "match-count";
+      badge.className = "match-count match-count--" + record.category.status;
       badge.textContent = record.category.label;
       const details = document.createElement("dl");
       const codeTerm = document.createElement("dt");
@@ -221,6 +223,13 @@
     });
   }
 
+  function clearPhoto() {
+    capturedPhoto.hidden = true;
+    capturedPhoto.removeAttribute("src");
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = null;
+  }
+
   function findDetectedCodes(text) {
     const candidates = text.match(/[a-z0-9]+(?:[ \t]*[-–—][ \t]*[a-z0-9]+)*/gi) || [];
     return candidates.map(function (candidate) {
@@ -229,7 +238,7 @@
   }
 
   startCameraButton.addEventListener("click", async function () {
-    if (cameraStarting || cameraStream) return;
+    if (cameraStarting || cameraStream || handlingCapture) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setStatus(cameraStatus, "Camera access requires HTTPS and a supported mobile browser. You can still type the code.", true);
       return;
@@ -237,6 +246,9 @@
 
     cameraStarting = true;
     startCameraButton.disabled = true;
+    clearPhoto();
+    cameraPreview.hidden = false;
+    startCameraButton.textContent = "Start camera";
     setStatus(cameraStatus, "Starting camera…", false);
     reader.classList.add("active");
     try {
@@ -246,7 +258,7 @@
       startCameraButton.hidden = true;
       captureCameraButton.hidden = false;
       stopCameraButton.hidden = false;
-      setStatus(cameraStatus, "Center the printed yarn code in the image, then tap Capture code.", false);
+      setStatus(cameraStatus, "Center the printed yarn code, then tap Take photo. Video is not recorded.", false);
     } catch (error) {
       stopCamera();
       reader.classList.remove("active");
@@ -268,14 +280,23 @@
       return;
     }
     handlingCapture = true;
+    startCameraButton.disabled = true;
     captureCameraButton.disabled = true;
     stopCameraButton.disabled = true;
     fileInput.disabled = true;
     resultsPanel.hidden = true;
     codeInput.value = "";
-    setStatus(cameraStatus, "Reading label text… The first capture may take longer while text recognition loads.", false);
+    setStatus(cameraStatus, "Taking photo…", false);
     try {
       const image = await captureFrame();
+      stopCamera();
+      photoUrl = URL.createObjectURL(image);
+      capturedPhoto.src = photoUrl;
+      capturedPhoto.hidden = false;
+      cameraPreview.hidden = true;
+      reader.classList.add("active");
+      startCameraButton.textContent = "Retake photo";
+      setStatus(cameraStatus, "Reading text from the photo… The first capture may take longer while text recognition loads.", false);
       if (!ocrWorker) ocrWorker = await Tesseract.createWorker("eng");
       const result = await ocrWorker.recognize(image);
       const candidates = findDetectedCodes(result.data.text);
@@ -287,7 +308,7 @@
       });
 
       if (matches.size > 1) {
-        setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(matches.values()).join(", ") + ". Capture only one code or enter it manually.", true);
+        setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(matches.values()).join(", ") + ". Retake the photo with one code or enter it manually.", true);
         return;
       }
 
@@ -298,23 +319,23 @@
       const code = matches.size === 1 ? matches.values().next().value :
         (uniquePossibleCodes.length === 1 ? possibleCodes[0] : "");
       if (!code) {
-        setStatus(cameraStatus, "No unique yarn code was found. Move closer, improve lighting, and try again, or enter the code manually.", true);
+        setStatus(cameraStatus, "No unique yarn code was found. Move closer, improve lighting, and retake the photo, or enter the code manually.", true);
         return;
       }
 
       codeInput.value = code;
       lookup(code);
       if (matches.size) {
-        stopCamera();
         setStatus(cameraStatus, "Printed code detected. Check it against the label.", false);
       } else {
-        setStatus(cameraStatus, "Detected code not found in the workbook. Check the text and retry or edit it manually.", true);
+        setStatus(cameraStatus, "Detected code not found in the workbook. Check the text and retake the photo or edit it manually.", true);
       }
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
-      setStatus(cameraStatus, "Could not read the label text. " + message + " Try again or enter the code manually.", true);
+      setStatus(cameraStatus, "Could not read the label text. " + message + " Retake the photo or enter the code manually.", true);
     } finally {
       handlingCapture = false;
+      startCameraButton.disabled = false;
       captureCameraButton.disabled = false;
       stopCameraButton.disabled = false;
       fileInput.disabled = false;
