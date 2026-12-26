@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#193b32">
+  <meta name="description" content="Scan a yarn label and check it against a local Excel workbook.">
+  <title>Yarn Check</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand-mark" aria-hidden="true">Y</div>
+      <div>
+        <p class="eyebrow">YARN INVENTORY</p>
+        <h1>Yarn Check</h1>
+      </div>
+      <span class="privacy"><span class="privacy-dot"></span>On this device</span>
+    </header>
+
+    <section class="intro">
+      <p class="eyebrow">QUICK LOOKUP</p>
+      <h2>Find the right yarn.</h2>
+      <p>Load your Excel list, scan a label, and see its matching details.</p>
+    </section>
+
+    <section class="panel workbook-panel" aria-labelledby="workbook-heading">
+      <div class="panel-heading">
+        <span class="step">01</span>
+        <div>
+          <h2 id="workbook-heading">Your yarn list</h2>
+          <p>Choose the yarn requirements workbook stored on this device.</p>
+        </div>
+      </div>
+      <label class="file-picker" for="workbook-file">
+        <span class="file-icon" aria-hidden="true">↑</span>
+        <span><strong>Choose Excel file</strong><small>.xlsx or .xls</small></span>
+        <input id="workbook-file" type="file" accept=".xlsx,.xls,.xlsm,.xlsb">
+      </label>
+      <p id="file-status" class="inline-status" role="status">No file loaded yet.</p>
+      <div id="workbook-options" class="workbook-options" hidden>
+        <p id="workbook-summary" class="hint"></p>
+      </div>
+    </section>
+
+    <section class="panel scan-panel" aria-labelledby="scan-heading">
+      <div class="panel-heading">
+        <span class="step">02</span>
+        <div>
+          <h2 id="scan-heading">Scan or enter a code</h2>
+          <p>Searches all three production-status worksheets.</p>
+        </div>
+      </div>
+      <div id="reader" class="reader" aria-label="Camera barcode scanner"></div>
+      <div class="scan-actions">
+        <button id="start-camera" class="button button-primary" type="button">Start camera</button>
+        <button id="capture-camera" class="button button-primary" type="button" hidden>Capture code</button>
+        <button id="stop-camera" class="button button-secondary" type="button" hidden>Stop camera</button>
+      </div>
+      <p id="camera-status" class="inline-status" role="status">Camera is off.</p>
+      <div class="divider"><span>or type it in</span></div>
+      <form id="lookup-form" class="lookup-form">
+        <label class="visually-hidden" for="code-input">Yarn code</label>
+        <input id="code-input" type="search" placeholder="Enter yarn code" autocomplete="off" autocapitalize="off">
+        <button class="button button-primary search-button" type="submit">Check</button>
+      </form>
+    </section>
+
+    <section id="results-panel" class="panel results-panel" aria-live="polite" aria-labelledby="results-heading" hidden>
+      <div class="panel-heading">
+        <span class="step">03</span>
+        <div>
+          <h2 id="results-heading">Lookup result</h2>
+          <p id="result-summary"></p>
+        </div>
+      </div>
+      <div id="result-list"></div>
+    </section>
+
+    <footer>Files are processed locally in your browser and are not uploaded.</footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

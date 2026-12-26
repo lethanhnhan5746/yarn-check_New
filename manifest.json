@@ -1,0 +1,9 @@
+{
+  "name": "Yarn Check",
+  "short_name": "Yarn Check",
+  "description": "Scan yarn labels and look them up in a local Excel workbook.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f5f7f5",
+  "theme_color": "#193b32"
+}
