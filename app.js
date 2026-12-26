@@ -24,6 +24,10 @@
   const resultList = document.getElementById("result-list");
 
   let workbook = null;
+  let fileHandle = null;
+  let autoSaveTimer = null;
+  let isSavingFile = false;
+  let pendingSave = false;
   let records = [];
   let modifiedRecords = new Set();
   let hasUnexportedChanges = false;
@@ -128,6 +132,89 @@
     exportWorkbookButton.classList.toggle("has-changes", count > 0);
   }
 
+  function supportsDirectFileWrite() {
+    return typeof window.showOpenFilePicker === "function";
+  }
+
+  function isDirectWritableName(fileName) {
+    return /\.xlsx$/i.test(String(fileName || ""));
+  }
+
+  function formatClockTime(date) {
+    return pad2(date.getHours()) + ":" + pad2(date.getMinutes()) + ":" + pad2(date.getSeconds());
+  }
+
+  async function ensureWritePermission(handle) {
+    if (!handle || typeof handle.queryPermission !== "function") return false;
+    try {
+      const status = await handle.queryPermission({ mode: "readwrite" });
+      if (status === "granted") return true;
+      if (typeof handle.requestPermission === "function") {
+        const requested = await handle.requestPermission({ mode: "readwrite" });
+        return requested === "granted";
+      }
+      return false;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  async function saveToOriginalFile() {
+    if (!workbook || !fileHandle || !window.XLSX) return;
+    if (isSavingFile) {
+      pendingSave = true;
+      return;
+    }
+    isSavingFile = true;
+    pendingSave = false;
+    const currentWorkbook = workbook;
+    const currentHandle = fileHandle;
+    try {
+      const granted = await ensureWritePermission(currentHandle);
+      if (!granted) {
+        setStatus(fileStatus, "Write permission denied. Use Export Excel to save your changes.", true);
+        return;
+      }
+      setStatus(fileStatus, "Saving directly to " + currentWorkbook.name + "…", false);
+      const buffer = XLSX.write(currentWorkbook, { bookType: "xlsx", type: "array" });
+      const writable = await currentHandle.createWritable();
+      await writable.write(buffer);
+      await writable.close();
+      if (workbook === currentWorkbook && fileHandle === currentHandle) {
+        if (!pendingSave) {
+          hasUnexportedChanges = false;
+          clearDraft(currentWorkbook.name);
+        }
+        setStatus(
+          fileStatus,
+          "Saved directly to " + currentWorkbook.name + " at " + formatClockTime(new Date()) + ".",
+          false
+        );
+      }
+    } catch (error) {
+      setStatus(
+        fileStatus,
+        "Auto-save failed (" + (error && error.message ? error.message : String(error)) + "). Use Export Excel to save.",
+        true
+      );
+    } finally {
+      isSavingFile = false;
+      if (pendingSave && workbook && fileHandle) {
+        pendingSave = false;
+        saveToOriginalFile();
+      }
+    }
+  }
+
+  function scheduleAutoSave() {
+    if (!fileHandle) return;
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(function () {
+      autoSaveTimer = null;
+      saveToOriginalFile();
+    }, 400);
+  }
+
   function writeStockCell(record, displayValue, skipPersist) {
     if (!workbook || !record.sheetName || !workbook.Sheets[record.sheetName]) return;
     const sheet = workbook.Sheets[record.sheetName];
@@ -158,6 +245,9 @@
     hasUnexportedChanges = true;
     if (!skipPersist) {
       saveDraft(workbook.name, record, displayValue);
+      if (fileHandle) {
+        scheduleAutoSave();
+      }
     }
     updateExportButton();
   }
@@ -215,10 +305,25 @@
     event.returnValue = "";
   });
 
-  function createStockEditor(record, stockValueElement) {
+  function getStockSyncTargets(sourceRecord) {
+    if (sourceRecord.category.status === "required") {
+      const codeKey = normalize(sourceRecord.code);
+      return records.filter(function (candidate) {
+        return candidate.category.status === "required" && normalize(candidate.code) === codeKey;
+      });
+    }
+    return [sourceRecord];
+  }
+
+  function createStockEditor(record, stockValueElement, onStockUpdated) {
     const parsed = parseStockValue(record.details["Actual Stock Check"]);
     let currentValue = parsed.value;
     let currentUnit = parsed.unit;
+
+    const targets = getStockSyncTargets(record);
+    const targetSheetNames = Array.from(new Set(targets.map(function (t) {
+      return t.category.sheet;
+    })));
 
     const editor = document.createElement("div");
     editor.className = "stock-editor";
@@ -232,6 +337,10 @@
     hint.className = "stock-editor-badge";
     hint.textContent = record.details["Kanban/Low Consumption"];
     header.append(title, hint);
+
+    const scopeNote = document.createElement("p");
+    scopeNote.className = "stock-editor-scope";
+    scopeNote.textContent = "Updates: " + targetSheetNames.join(" & ");
 
     const inputRow = document.createElement("div");
     inputRow.className = "stock-editor-row";
@@ -296,12 +405,22 @@
 
     stepRow.append(minusBtn, stepWrap, plusBtn);
 
+    function applyValue(display) {
+      targets.forEach(function (target) {
+        target.details["Actual Stock Check"] = display;
+        writeStockCell(target, display);
+      });
+      if (typeof onStockUpdated === "function") {
+        onStockUpdated(targets, display, currentValue, currentUnit, record);
+      } else {
+        stockValueElement.textContent = display;
+      }
+    }
+
     function commit() {
       const display = formatStockNumber(currentValue) + " " + currentUnit;
-      record.details["Actual Stock Check"] = display;
-      stockValueElement.textContent = display;
       valueInput.value = formatStockNumber(currentValue);
-      writeStockCell(record, display);
+      applyValue(display);
     }
 
     function getStep() {
@@ -316,9 +435,7 @@
       if (!Number.isFinite(parsedVal)) return;
       currentValue = Math.max(0, parsedVal);
       const display = formatStockNumber(currentValue) + " " + currentUnit;
-      record.details["Actual Stock Check"] = display;
-      stockValueElement.textContent = display;
-      writeStockCell(record, display);
+      applyValue(display);
     });
 
     valueInput.addEventListener("blur", function () {
@@ -344,7 +461,15 @@
       commit();
     });
 
-    editor.append(header, inputRow, stepRow);
+    editor.append(header, scopeNote, inputRow, stepRow);
+    editor.syncFromExternal = function (newValue, newUnit) {
+      currentValue = newValue;
+      currentUnit = newUnit;
+      valueInput.value = formatStockNumber(newValue);
+      if (Array.from(unitSelect.options).some(function (opt) { return opt.value === newUnit; })) {
+        unitSelect.value = newUnit;
+      }
+    };
     return editor;
   }
 
@@ -444,23 +569,30 @@
     }
 
     workbookSummary.textContent = foundCategories.join(" · ") + " · " + rowsRead + " yarn codes";
+    const modeNote = fileHandle ? " (auto-save enabled)" : " (use Export Excel to save)";
     setStatus(
       fileStatus,
       restoredCount > 0
-        ? workbook.name + " loaded — restored " + restoredCount + " unsaved edit(s)."
-        : workbook.name + " loaded",
+        ? workbook.name + " loaded — restored " + restoredCount + " unsaved edit(s)" + modeNote + "."
+        : workbook.name + " loaded" + modeNote + ".",
       false
     );
+    if (restoredCount > 0 && fileHandle) {
+      scheduleAutoSave();
+    }
   }
 
-  fileInput.addEventListener("change", async function () {
-    const file = fileInput.files && fileInput.files[0];
+  async function processSelectedFile(file, handle) {
     if (!file) return;
     if (!window.XLSX) {
       setStatus(fileStatus, "Excel support did not load. Check your internet connection and reload the app.", true);
       return;
     }
 
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
     setStatus(fileStatus, "Reading " + file.name + "…", false);
     resultsPanel.hidden = true;
     try {
@@ -470,10 +602,12 @@
         throw new Error("The workbook does not contain any worksheets.");
       }
       workbook.name = file.name;
+      fileHandle = handle && isDirectWritableName(file.name) ? handle : null;
       loadWorkbookData();
       codeInput.focus();
     } catch (error) {
       workbook = null;
+      fileHandle = null;
       records = [];
       modifiedRecords = new Set();
       hasUnexportedChanges = false;
@@ -481,6 +615,43 @@
       workbookOptions.hidden = true;
       setStatus(fileStatus, "Could not read this Excel file. " + error.message, true);
     }
+  }
+
+  fileInput.addEventListener("click", async function (event) {
+    if (!supportsDirectFileWrite()) return;
+    event.preventDefault();
+    try {
+      const handles = await window.showOpenFilePicker({
+        multiple: false,
+        types: [
+          {
+            description: "Excel workbooks",
+            accept: {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
+              "application/vnd.ms-excel": [".xls"],
+              "application/vnd.ms-excel.sheet.macroEnabled.12": [".xlsm"],
+              "application/vnd.ms-excel.sheet.binary.macroEnabled.12": [".xlsb"]
+            }
+          }
+        ]
+      });
+      const handle = handles && handles[0];
+      if (!handle) return;
+      const file = await handle.getFile();
+      if (isDirectWritableName(file.name)) {
+        await ensureWritePermission(handle);
+      }
+      await processSelectedFile(file, handle);
+    } catch (error) {
+      if (error && error.name === "AbortError") return;
+      setStatus(fileStatus, "Could not open file for direct saving. " + error.message, true);
+    }
+  });
+
+  fileInput.addEventListener("change", function () {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    processSelectedFile(file, null);
   });
 
   function lookup(code) {
@@ -514,6 +685,18 @@
     }
     resultSummary.classList.remove("no-match");
 
+    const renderedViews = [];
+    function handleStockUpdated(targets, display, newValue, newUnit, sourceRecord) {
+      const targetSet = new Set(targets);
+      renderedViews.forEach(function (view) {
+        if (!targetSet.has(view.record)) return;
+        view.stockValueElement.textContent = display;
+        if (view.editor && view.record !== sourceRecord && typeof view.editor.syncFromExternal === "function") {
+          view.editor.syncFromExternal(newValue, newUnit);
+        }
+      });
+    }
+
     matches.forEach(function (record) {
       const card = document.createElement("article");
       card.className = "result-card";
@@ -526,6 +709,11 @@
       const codeValue = document.createElement("dd");
       codeValue.textContent = record.code;
       details.append(codeTerm, codeValue);
+      const sheetTerm = document.createElement("dt");
+      sheetTerm.textContent = "Worksheet";
+      const sheetValue = document.createElement("dd");
+      sheetValue.textContent = record.category.sheet;
+      details.append(sheetTerm, sheetValue);
       let stockValueElement = null;
       displayFields.forEach(function (field) {
         const term = document.createElement("dt");
@@ -538,8 +726,13 @@
         details.append(term, value);
       });
       card.append(badge, details);
+      let editor = null;
       if (stockValueElement && isStockEditable(record)) {
-        card.appendChild(createStockEditor(record, stockValueElement));
+        editor = createStockEditor(record, stockValueElement, handleStockUpdated);
+        card.appendChild(editor);
+      }
+      if (stockValueElement) {
+        renderedViews.push({ record: record, stockValueElement: stockValueElement, editor: editor });
       }
       resultList.appendChild(card);
     });

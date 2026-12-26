@@ -37,7 +37,7 @@ button { cursor: pointer; }
   align-items: center;
 }
 
-.topbar { gap: 12px; }
+.topbar { gap: 12px; margin-bottom: 20px; }
 
 .brand-mark {
   display: grid;
@@ -404,6 +404,12 @@ select {
   color: var(--green);
   font-size: 10px;
   font-weight: 700;
+}
+.stock-editor-scope {
+  margin: -4px 0 10px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
 }
 .stock-editor-row {
   display: grid;
