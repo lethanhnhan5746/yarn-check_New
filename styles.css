@@ -214,6 +214,13 @@ select {
   max-width: 100%;
   max-height: calc(100vh - 230px);
   max-height: calc(100dvh - 230px);
+  pointer-events: none;
+}
+.camera-window .reader video::-webkit-media-controls,
+.camera-window .reader video::-webkit-media-controls-start-playback-button,
+.camera-window .reader video::-webkit-media-controls-overlay-play-button {
+  display: none !important;
+  -webkit-appearance: none;
 }
 
 .handwriting-guide {

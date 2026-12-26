@@ -227,6 +227,16 @@
     handwritingGuide.style.height = size + "px";
   }
 
+  cameraPreview.setAttribute("playsinline", "");
+  cameraPreview.setAttribute("webkit-playsinline", "");
+  cameraPreview.playsInline = true;
+  cameraPreview.muted = true;
+  cameraPreview.controls = false;
+  cameraPreview.addEventListener("webkitbeginfullscreen", function () {
+    if (typeof cameraPreview.webkitExitFullscreen === "function") {
+      cameraPreview.webkitExitFullscreen();
+    }
+  });
   cameraPreview.addEventListener("loadedmetadata", updateGuide);
   cameraPreview.addEventListener("resize", updateGuide);
   window.addEventListener("resize", updateGuide);
