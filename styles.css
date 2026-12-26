@@ -119,8 +119,25 @@ h1 { margin-bottom: 0; font-size: 19px; letter-spacing: -.03em; }
 .file-picker small { margin-top: 3px; color: var(--muted); font-size: 11px; }
 
 .inline-status { margin: 11px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
-.workbook-options { margin-top: 13px; padding: 10px 12px; border-radius: 9px; background: #f7faf8; }
+.workbook-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 13px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f7faf8;
+}
 .workbook-options label { color: #586860; font-size: 11px; font-weight: 700; }
+.export-button { min-height: 36px; padding: 0 12px; font-size: 11px; white-space: nowrap; }
+.export-button.has-changes {
+  border-color: var(--green);
+  background: var(--green);
+  color: white;
+}
+.export-button.has-changes:hover { background: #285447; }
 select {
   width: 100%;
   min-height: 42px;

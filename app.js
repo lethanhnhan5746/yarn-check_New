@@ -5,6 +5,7 @@
   const fileStatus = document.getElementById("file-status");
   const workbookOptions = document.getElementById("workbook-options");
   const workbookSummary = document.getElementById("workbook-summary");
+  const exportWorkbookButton = document.getElementById("export-workbook");
   const startCameraButton = document.getElementById("start-camera");
   const captureCameraButton = document.getElementById("capture-camera");
   const stopCameraButton = document.getElementById("stop-camera");
@@ -24,6 +25,8 @@
 
   let workbook = null;
   let records = [];
+  let modifiedRecords = new Set();
+  let hasUnexportedChanges = false;
   let cameraStream = null;
   let cameraStarting = false;
   let handlingCapture = false;
@@ -82,6 +85,135 @@
     const rounded = Math.round(Math.max(0, value) * 1000) / 1000;
     return String(rounded);
   }
+
+  function getDraftKey(workbookName) {
+    return "yarn-check-draft:" + normalize(workbookName);
+  }
+
+  function loadDraft(workbookName) {
+    try {
+      const raw = localStorage.getItem(getDraftKey(workbookName));
+      return raw ? JSON.parse(raw) : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function saveDraft(workbookName, record, displayValue) {
+    try {
+      const key = getDraftKey(workbookName);
+      const draft = loadDraft(workbookName);
+      const recordKey = record.sheetName + "::" + normalize(record.code) + "::" + record.stockRow;
+      draft[recordKey] = displayValue;
+      localStorage.setItem(key, JSON.stringify(draft));
+    } catch (error) {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+
+  function clearDraft(workbookName) {
+    try {
+      localStorage.removeItem(getDraftKey(workbookName));
+    } catch (error) {
+      // Ignore storage errors
+    }
+  }
+
+  function updateExportButton() {
+    if (!exportWorkbookButton) return;
+    const count = modifiedRecords.size;
+    exportWorkbookButton.textContent = count > 0
+      ? "Export Excel (" + count + " updated)"
+      : "Export Excel";
+    exportWorkbookButton.classList.toggle("has-changes", count > 0);
+  }
+
+  function writeStockCell(record, displayValue, skipPersist) {
+    if (!workbook || !record.sheetName || !workbook.Sheets[record.sheetName]) return;
+    const sheet = workbook.Sheets[record.sheetName];
+    const range = sheet["!ref"]
+      ? XLSX.utils.decode_range(sheet["!ref"])
+      : { s: { r: 0, c: 0 }, e: { r: record.stockRow, c: record.stockCol } };
+
+    if (record.stockHeaderMissing) {
+      const headerAddr = XLSX.utils.encode_cell({ r: record.headerRow, c: record.stockCol });
+      sheet[headerAddr] = { t: "s", v: "Actual Stock Check" };
+      record.stockHeaderMissing = false;
+      if (record.headerRow < range.s.r) range.s.r = record.headerRow;
+      if (record.headerRow > range.e.r) range.e.r = record.headerRow;
+      if (record.stockCol < range.s.c) range.s.c = record.stockCol;
+      if (record.stockCol > range.e.c) range.e.c = record.stockCol;
+    }
+
+    const cellAddr = XLSX.utils.encode_cell({ r: record.stockRow, c: record.stockCol });
+    sheet[cellAddr] = { t: "s", v: displayValue };
+
+    if (record.stockRow < range.s.r) range.s.r = record.stockRow;
+    if (record.stockRow > range.e.r) range.e.r = record.stockRow;
+    if (record.stockCol < range.s.c) range.s.c = record.stockCol;
+    if (record.stockCol > range.e.c) range.e.c = record.stockCol;
+    sheet["!ref"] = XLSX.utils.encode_range(range);
+
+    modifiedRecords.add(record);
+    hasUnexportedChanges = true;
+    if (!skipPersist) {
+      saveDraft(workbook.name, record, displayValue);
+    }
+    updateExportButton();
+  }
+
+  function pad2(num) {
+    return String(num).padStart(2, "0");
+  }
+
+  function buildExportFileName(originalName) {
+    const clean = String(originalName || "yarn-check.xlsx").replace(/\.[^.]+$/, "");
+    const now = new Date();
+    const stamp =
+      pad2(now.getDate()) +
+      pad2(now.getMonth() + 1) +
+      now.getFullYear() +
+      "_" +
+      pad2(now.getHours()) +
+      pad2(now.getMinutes()) +
+      pad2(now.getSeconds());
+    return clean + "_" + stamp + ".xlsx";
+  }
+
+  if (exportWorkbookButton) {
+    exportWorkbookButton.addEventListener("click", function () {
+      if (!workbook) {
+        setStatus(fileStatus, "Load an Excel workbook before exporting.", true);
+        return;
+      }
+      if (!window.XLSX) {
+        setStatus(fileStatus, "Excel support did not load. Check your internet connection and reload the app.", true);
+        return;
+      }
+      try {
+        const fileName = buildExportFileName(workbook.name);
+        XLSX.writeFile(workbook, fileName);
+        const count = modifiedRecords.size;
+        hasUnexportedChanges = false;
+        clearDraft(workbook.name);
+        setStatus(
+          fileStatus,
+          count > 0
+            ? "Exported " + fileName + " (" + count + " updated)."
+            : "Exported " + fileName + ".",
+          false
+        );
+      } catch (error) {
+        setStatus(fileStatus, "Could not export Excel file. " + error.message, true);
+      }
+    });
+  }
+
+  window.addEventListener("beforeunload", function (event) {
+    if (!hasUnexportedChanges) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
 
   function createStockEditor(record, stockValueElement) {
     const parsed = parseStockValue(record.details["Actual Stock Check"]);
@@ -169,6 +301,7 @@
       record.details["Actual Stock Check"] = display;
       stockValueElement.textContent = display;
       valueInput.value = formatStockNumber(currentValue);
+      writeStockCell(record, display);
     }
 
     function getStep() {
@@ -185,6 +318,7 @@
       const display = formatStockNumber(currentValue) + " " + currentUnit;
       record.details["Actual Stock Check"] = display;
       stockValueElement.textContent = display;
+      writeStockCell(record, display);
     });
 
     valueInput.addEventListener("blur", function () {
@@ -232,8 +366,13 @@
 
   function loadWorkbookData() {
     records = [];
+    modifiedRecords = new Set();
+    hasUnexportedChanges = false;
+    updateExportButton();
     const sheetNames = workbook.SheetNames;
     const foundCategories = [];
+    const draft = loadDraft(workbook.name);
+    let restoredCount = 0;
     let rowsRead = 0;
 
     categories.forEach(function (category) {
@@ -243,7 +382,9 @@
       if (!sheetName) return;
 
       foundCategories.push(category.sheet);
-      const table = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+      const sheet = workbook.Sheets[sheetName];
+      const range = sheet["!ref"] ? XLSX.utils.decode_range(sheet["!ref"]) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+      const table = XLSX.utils.sheet_to_json(sheet, {
         header: 1,
         raw: false,
         defval: ""
@@ -259,7 +400,14 @@
       const fieldIndexes = displayFields.map(function (field) {
         return headers.indexOf(field.header);
       });
-      table.slice(1).forEach(function (values) {
+      const stockFieldIndex = displayFields.findIndex(function (field) {
+        return field.header === "actualstockcheck";
+      });
+      const rawStockCol = stockFieldIndex >= 0 ? fieldIndexes[stockFieldIndex] : -1;
+      const stockHeaderMissing = rawStockCol < 0;
+      const stockCol = range.s.c + (stockHeaderMissing ? table[0].length : rawStockCol);
+
+      table.slice(1).forEach(function (values, offset) {
         const code = String(values[codeIndex] == null ? "" : values[codeIndex]).trim();
         if (!code) return;
         const details = {};
@@ -267,7 +415,24 @@
           const value = fieldIndexes[index] < 0 ? "" : values[fieldIndexes[index]];
           details[field.label] = value == null || String(value).trim() === "" ? "—" : String(value).trim();
         });
-        records.push({ code: code, category: category, details: details });
+        const record = {
+          code: code,
+          category: category,
+          details: details,
+          sheetName: sheetName,
+          headerRow: range.s.r,
+          stockRow: range.s.r + 1 + offset,
+          stockCol: stockCol,
+          stockHeaderMissing: stockHeaderMissing
+        };
+        records.push(record);
+        const draftKey = sheetName + "::" + normalize(code) + "::" + record.stockRow;
+        if (Object.prototype.hasOwnProperty.call(draft, draftKey)) {
+          const savedValue = draft[draftKey];
+          record.details["Actual Stock Check"] = savedValue;
+          writeStockCell(record, savedValue, true);
+          restoredCount += 1;
+        }
         rowsRead += 1;
       });
     });
@@ -279,7 +444,13 @@
     }
 
     workbookSummary.textContent = foundCategories.join(" · ") + " · " + rowsRead + " yarn codes";
-    setStatus(fileStatus, workbook.name + " loaded", false);
+    setStatus(
+      fileStatus,
+      restoredCount > 0
+        ? workbook.name + " loaded — restored " + restoredCount + " unsaved edit(s)."
+        : workbook.name + " loaded",
+      false
+    );
   }
 
   fileInput.addEventListener("change", async function () {
@@ -304,6 +475,9 @@
     } catch (error) {
       workbook = null;
       records = [];
+      modifiedRecords = new Set();
+      hasUnexportedChanges = false;
+      updateExportButton();
       workbookOptions.hidden = true;
       setStatus(fileStatus, "Could not read this Excel file. " + error.message, true);
     }
