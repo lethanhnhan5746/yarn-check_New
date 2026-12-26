@@ -12,6 +12,7 @@
   const reader = document.getElementById("reader");
   const cameraPreview = document.getElementById("camera-preview");
   const capturedPhoto = document.getElementById("captured-photo");
+  const handwritingGuide = document.getElementById("handwriting-guide");
   const lookupForm = document.getElementById("lookup-form");
   const codeInput = document.getElementById("code-input");
   const resultsPanel = document.getElementById("results-panel");
@@ -24,6 +25,7 @@
   let cameraStarting = false;
   let handlingCapture = false;
   let ocrWorker = null;
+  let handwritingReader = null;
   let photoUrl = null;
 
   function setStatus(element, message, isError) {
@@ -40,9 +42,9 @@
   }
 
   const categories = [
-    { sheet: "Yarn Required New", label: "Required for production", key: "yarnrequirednew", status: "required" },
-    { sheet: "Yarn Not Required", label: "Not required for production", key: "yarnnotrequired", status: "not-required" },
-    { sheet: "New Yarn Required", label: "New yarn for new production", key: "newyarnrequired", status: "required" }
+    { sheet: "Yarn Required New", label: "Required - New", key: "yarnrequirednew", status: "required" },
+    { sheet: "Yarn Not Required", label: "Not required", key: "yarnnotrequired", status: "not-required" },
+    { sheet: "New Yarn Required", label: "Required - New", key: "newyarnrequired", status: "required" }
   ];
 
   const displayFields = [
@@ -147,16 +149,19 @@
       return;
     }
 
-    const matches = records.filter(function (record) {
+    let matches = records.filter(function (record) {
       return normalize(record.code) === normalize(searchedCode);
     });
+    if (matches.some(function (record) { return record.category.status === "not-required"; })) {
+      matches = matches.filter(function (record) { return record.category.status === "not-required"; });
+    }
 
     resultList.replaceChildren();
     resultSummary.textContent = "Code: " + searchedCode;
     resultsPanel.hidden = false;
     resultSummary.classList.remove("no-match");
     if (!matches.length) {
-      resultSummary.textContent = "No exact match for " + searchedCode;
+      resultSummary.textContent = "Yarn code not available";
       resultSummary.classList.add("no-match");
       return;
     }
@@ -196,6 +201,7 @@
     cameraStream.getTracks().forEach(function (track) { track.stop(); });
     cameraStream = null;
     cameraPreview.srcObject = null;
+    handwritingGuide.hidden = true;
     reader.classList.remove("active");
     startCameraButton.hidden = false;
     captureCameraButton.hidden = true;
@@ -210,11 +216,13 @@
     }
 
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    const x = Math.round(video.videoWidth * 0.05);
+    const y = Math.round(video.videoHeight * 0.35);
+    canvas.width = Math.round(video.videoWidth * 0.9);
+    canvas.height = Math.round(video.videoHeight * 0.3);
     const context = canvas.getContext("2d");
     if (!context) return Promise.reject(new Error("Could not capture the camera image."));
-    context.drawImage(video, 0, 0);
+    context.drawImage(video, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
     return new Promise(function (resolve, reject) {
       canvas.toBlob(function (blob) {
         if (blob) resolve(blob);
@@ -258,7 +266,8 @@
       startCameraButton.hidden = true;
       captureCameraButton.hidden = false;
       stopCameraButton.hidden = false;
-      setStatus(cameraStatus, "Center the printed yarn code, then tap Take photo. Video is not recorded.", false);
+      handwritingGuide.hidden = false;
+      setStatus(cameraStatus, "Place one yarn code inside the guide, then tap Take photo. Video is not recorded.", false);
     } catch (error) {
       stopCamera();
       reader.classList.remove("active");
@@ -273,10 +282,6 @@
     if (handlingCapture || !cameraStream) return;
     if (!workbook || !records.length) {
       setStatus(fileStatus, "Load a workbook containing yarn codes before capturing.", true);
-      return;
-    }
-    if (!window.Tesseract) {
-      setStatus(cameraStatus, "Text recognition did not load. Check your internet connection and reload the app.", true);
       return;
     }
     handlingCapture = true;
@@ -296,39 +301,80 @@
       cameraPreview.hidden = true;
       reader.classList.add("active");
       startCameraButton.textContent = "Retake photo";
-      setStatus(cameraStatus, "Reading text from the photo… The first capture may take longer while text recognition loads.", false);
-      if (!ocrWorker) ocrWorker = await Tesseract.createWorker("eng");
-      const result = await ocrWorker.recognize(image);
-      const candidates = findDetectedCodes(result.data.text);
-      const detected = new Set(candidates.map(normalize));
-      const matches = new Map();
-      records.forEach(function (record) {
-        const key = normalize(record.code);
-        if (detected.has(key)) matches.set(key, record.code);
-      });
+      const candidates = [];
+      const errors = [];
+      let handwritingCandidate = "";
+      function addText(text, joinCharacters) {
+        candidates.push.apply(candidates, findDetectedCodes(text));
+        if (joinCharacters) {
+          const joined = text.trim().replace(/\s+/g, "").replace(/[–—]/g, "-");
+          if (/^[a-z0-9-]+$/i.test(joined) && /[0-9]/.test(joined)) {
+            handwritingCandidate = joined;
+            candidates.push(joined);
+          }
+        }
+      }
+      function workbookMatches() {
+        const detected = new Set(candidates.map(normalize));
+        const matches = new Map();
+        records.forEach(function (record) {
+          const key = normalize(record.code);
+          if (detected.has(key)) matches.set(key, record.code);
+        });
+        return matches;
+      }
+
+      setStatus(cameraStatus, "Reading text from the photo…", false);
+      try {
+        if (!window.Tesseract) throw new Error("Printed text recognition did not load.");
+        if (!ocrWorker) ocrWorker = await Tesseract.createWorker("eng");
+        const result = await ocrWorker.recognize(image);
+        addText(result.data.text, false);
+      } catch (error) {
+        errors.push("Printed text recognition failed: " + (error && error.message ? error.message : String(error)));
+      }
+
+      let matches = workbookMatches();
+      if (!matches.size) {
+        setStatus(cameraStatus, "Checking handwriting… The first use may download a model of about 64 MB and take several minutes.", false);
+        try {
+          if (!handwritingReader) {
+            const transformers = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");
+            handwritingReader = await transformers.pipeline("image-to-text", "Xenova/trocr-small-handwritten", { dtype: "q8" });
+          }
+          const output = await handwritingReader(image, { max_new_tokens: 64 });
+          addText(output[0].generated_text, true);
+          matches = workbookMatches();
+        } catch (error) {
+          errors.push("Handwriting recognition failed: " + (error && error.message ? error.message : String(error)));
+        }
+      }
 
       if (matches.size > 1) {
         setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(matches.values()).join(", ") + ". Retake the photo with one code or enter it manually.", true);
         return;
       }
 
-      const possibleCodes = candidates.filter(function (candidate) {
-        return /[0-9]/.test(candidate) && candidate.includes("-");
+      const possibleCodes = new Map();
+      candidates.forEach(function (candidate) {
+        if (/[0-9]/.test(candidate) && candidate.includes("-")) {
+          possibleCodes.set(normalize(candidate), candidate);
+        }
       });
-      const uniquePossibleCodes = Array.from(new Set(possibleCodes.map(normalize)));
+      if (handwritingCandidate) possibleCodes.set(normalize(handwritingCandidate), handwritingCandidate);
       const code = matches.size === 1 ? matches.values().next().value :
-        (uniquePossibleCodes.length === 1 ? possibleCodes[0] : "");
+        (possibleCodes.size === 1 ? possibleCodes.values().next().value : "");
       if (!code) {
-        setStatus(cameraStatus, "No unique yarn code was found. Move closer, improve lighting, and retake the photo, or enter the code manually.", true);
+        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "No unique yarn code was found. Move closer, improve lighting, and retake the photo, or enter the code manually.", true);
         return;
       }
 
       codeInput.value = code;
       lookup(code);
       if (matches.size) {
-        setStatus(cameraStatus, "Printed code detected. Check it against the label.", false);
+        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " " : "") + "Code detected. Check it against the label.", errors.length > 0);
       } else {
-        setStatus(cameraStatus, "Detected code not found in the workbook. Check the text and retake the photo or edit it manually.", true);
+        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "Detected code not found in the workbook. Check the text and retake the photo or edit it manually.", true);
       }
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
