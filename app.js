@@ -333,8 +333,10 @@
     cameraStarting = true;
     startCameraButton.disabled = true;
     clearPhoto();
+    cameraSnapshot.hidden = true;
+    cameraSnapshot.removeAttribute("src");
     cameraPreview.hidden = false;
-    startCameraButton.textContent = "Turn on camera";
+    startCameraButton.textContent = "Scan yarn code";
     setStatus(cameraStatus, "Starting camera…", false);
     try {
       cameraWindow.showModal();
@@ -350,7 +352,7 @@
       stopCameraButton.hidden = false;
       handwritingGuide.hidden = false;
       updateGuide();
-      setStatus(cameraStatus, "Fit the label in the square and its code inside the dashed lines, then tap the red shutter.", false);
+      setStatus(cameraStatus, "Fit the yarn code inside the square, then tap the red shutter.", false);
       captureCameraButton.focus();
     } catch (error) {
       stopCamera();
@@ -381,11 +383,14 @@
     try {
       const photo = captureFrame();
       const image = await canvasToBlob(photo);
-      stopCamera();
+      stopCameraStream();
       photoUrl = URL.createObjectURL(image);
+      cameraSnapshot.src = photoUrl;
+      cameraSnapshot.hidden = false;
+      cameraPreview.hidden = true;
+      captureCameraButton.hidden = true;
       capturedPhoto.src = photoUrl;
       capturedPhoto.hidden = false;
-      cameraPreview.hidden = true;
       photoReader.classList.add("active");
       startCameraButton.textContent = "Retake photo";
       const candidates = [];
@@ -446,6 +451,7 @@
       }
 
       if (matches.size > 1) {
+        stopCamera();
         setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(matches.values()).join(", ") + ". Retake the photo with one code or enter it manually.", true);
         return;
       }
@@ -462,12 +468,14 @@
       const code = matches.size === 1 ? matches.values().next().value :
         (possibleCodes.size === 1 ? possibleCodes.values().next().value : "");
       if (!code) {
+        stopCamera();
         setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "No unique yarn code was found. Move closer, improve lighting, and retake the photo, or enter the code manually.", true);
         return;
       }
 
       codeInput.value = code;
       lookup(code);
+      stopCamera();
       if (matches.size) {
         setStatus(cameraStatus, (errors.length ? errors.join(" ") + " " : "") + "Code detected. Check it against the label.", errors.length > 0);
       } else {
@@ -476,6 +484,7 @@
       if (!errors.length) resultsPanel.scrollIntoView({ block: "start", behavior: "auto" });
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
+      stopCamera();
       setStatus(cameraStatus, "Could not read the label text. " + message + " Retake the photo or enter the code manually.", true);
     } finally {
       handlingCapture = false;
