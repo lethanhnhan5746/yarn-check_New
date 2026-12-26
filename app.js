@@ -14,6 +14,7 @@
   const reader = document.getElementById("reader");
   const photoReader = document.getElementById("photo-reader");
   const cameraPreview = document.getElementById("camera-preview");
+  const cameraSnapshot = document.getElementById("camera-snapshot");
   const capturedPhoto = document.getElementById("captured-photo");
   const handwritingGuide = document.getElementById("handwriting-guide");
   const lookupForm = document.getElementById("lookup-form");
@@ -203,12 +204,19 @@
     lookup(codeInput.value);
   });
 
-  function stopCamera() {
+  function stopCameraStream() {
     if (cameraStream) cameraStream.getTracks().forEach(function (track) { track.stop(); });
     cameraStream = null;
     cameraPreview.srcObject = null;
     handwritingGuide.hidden = true;
+  }
+
+  function stopCamera() {
+    stopCameraStream();
     reader.classList.remove("active");
+    cameraSnapshot.hidden = true;
+    cameraSnapshot.removeAttribute("src");
+    cameraPreview.hidden = false;
     startCameraButton.hidden = false;
     captureCameraButton.hidden = true;
     stopCameraButton.hidden = true;

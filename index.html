@@ -60,23 +60,29 @@
         <img id="captured-photo" alt="Captured yarn label" hidden>
       </div>
       <div class="scan-actions">
-        <button id="start-camera" class="button button-primary" type="button">Turn on camera</button>
+        <button id="start-camera" class="button button-primary" type="button">Scan yarn code</button>
       </div>
       <p id="camera-status" class="inline-status" role="status">Camera is off.</p>
       <dialog id="camera-window" class="camera-window" aria-labelledby="camera-title">
-        <h3 id="camera-title">Capture yarn code</h3>
+        <div class="scanner-topbar">
+          <h3 id="camera-title">Scan yarn code</h3>
+          <button id="stop-camera" class="button scanner-close" type="button" aria-label="Close camera" hidden>Close</button>
+        </div>
         <div class="camera-stage">
           <div id="reader" class="reader">
             <video id="camera-preview" aria-label="Camera preview" autoplay playsinline muted></video>
+            <img id="camera-snapshot" alt="Captured yarn label preview" hidden>
             <div id="handwriting-guide" class="handwriting-guide" aria-hidden="true" hidden>
               <div class="handwriting-line"></div>
+              <span class="scanner-guide-label">Fit code inside the square</span>
             </div>
           </div>
         </div>
-        <p id="camera-live-status" class="inline-status" role="status">Starting camera…</p>
-        <div class="scan-actions scan-actions--camera">
-          <button id="capture-camera" class="button shutter-button" type="button" aria-label="Take photo" title="Take photo" hidden></button>
-          <button id="stop-camera" class="button button-secondary" type="button" hidden>Stop camera</button>
+        <div class="scanner-dock">
+          <p id="camera-live-status" class="inline-status scanner-status" role="status">Starting camera…</p>
+          <div class="scan-actions scan-actions--camera">
+            <button id="capture-camera" class="button shutter-button" type="button" aria-label="Capture photo" title="Capture photo" hidden></button>
+          </div>
         </div>
       </dialog>
       <div class="divider"><span>or type it in</span></div>
