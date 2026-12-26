@@ -55,15 +55,17 @@
           <p>Searches all three production-status worksheets.</p>
         </div>
       </div>
-      <p class="hint capture-hint">Fit the yarn code on one line inside the guide. A handwriting model (about 64 MB) may download automatically if needed.</p>
+      <p class="hint capture-hint">Fit the label inside the square and the yarn code on one line inside the dashed guide. A handwriting model (about 64 MB) may download automatically if needed.</p>
       <div id="reader" class="reader">
         <video id="camera-preview" aria-label="Camera preview" autoplay playsinline muted></video>
         <img id="captured-photo" alt="Captured yarn label" hidden>
-        <div id="handwriting-guide" class="handwriting-guide" aria-hidden="true" hidden></div>
+        <div id="handwriting-guide" class="handwriting-guide" aria-hidden="true" hidden>
+          <div class="handwriting-line"></div>
+        </div>
       </div>
-      <div class="scan-actions">
+      <div id="scan-actions" class="scan-actions">
         <button id="start-camera" class="button button-primary" type="button">Start camera</button>
-        <button id="capture-camera" class="button button-primary" type="button" hidden>Take photo</button>
+        <button id="capture-camera" class="button shutter-button" type="button" aria-label="Take photo" title="Take photo" hidden></button>
         <button id="stop-camera" class="button button-secondary" type="button" hidden>Stop camera</button>
       </div>
       <p id="camera-status" class="inline-status" role="status">Camera is off.</p>

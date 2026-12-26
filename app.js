@@ -5,6 +5,7 @@
   const fileStatus = document.getElementById("file-status");
   const workbookOptions = document.getElementById("workbook-options");
   const workbookSummary = document.getElementById("workbook-summary");
+  const scanActions = document.getElementById("scan-actions");
   const startCameraButton = document.getElementById("start-camera");
   const captureCameraButton = document.getElementById("capture-camera");
   const stopCameraButton = document.getElementById("stop-camera");
@@ -203,32 +204,94 @@
     cameraPreview.srcObject = null;
     handwritingGuide.hidden = true;
     reader.classList.remove("active");
+    scanActions.classList.remove("scan-actions--camera");
     startCameraButton.hidden = false;
     captureCameraButton.hidden = true;
     stopCameraButton.hidden = true;
     setStatus(cameraStatus, "Camera is off.", false);
   }
 
-  function captureFrame() {
-    const video = cameraPreview;
-    if (!video || !video.videoWidth || !video.videoHeight) {
-      return Promise.reject(new Error("The camera image is not ready yet."));
-    }
+  function updateGuide() {
+    if (!cameraStream) return;
+    const preview = cameraPreview.getBoundingClientRect();
+    const size = Math.floor(Math.min(preview.width, preview.height) * 0.8);
+    handwritingGuide.style.width = size + "px";
+    handwritingGuide.style.height = size + "px";
+  }
 
-    const canvas = document.createElement("canvas");
-    const x = Math.round(video.videoWidth * 0.05);
-    const y = Math.round(video.videoHeight * 0.35);
-    canvas.width = Math.round(video.videoWidth * 0.9);
-    canvas.height = Math.round(video.videoHeight * 0.3);
-    const context = canvas.getContext("2d");
-    if (!context) return Promise.reject(new Error("Could not capture the camera image."));
-    context.drawImage(video, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  cameraPreview.addEventListener("resize", updateGuide);
+  window.addEventListener("resize", updateGuide);
+
+  function canvasToBlob(canvas) {
     return new Promise(function (resolve, reject) {
       canvas.toBlob(function (blob) {
         if (blob) resolve(blob);
         else reject(new Error("Could not capture the camera image."));
       }, "image/png");
     });
+  }
+
+  function captureFrame() {
+    const video = cameraPreview;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      throw new Error("The camera image is not ready yet.");
+    }
+
+    const preview = video.getBoundingClientRect();
+    const guide = handwritingGuide.getBoundingClientRect();
+    if (!preview.width || !preview.height || !guide.width || !guide.height) {
+      throw new Error("The camera guide is not ready yet.");
+    }
+    const scaleX = video.videoWidth / preview.width;
+    const scaleY = video.videoHeight / preview.height;
+    const x = Math.max(0, Math.round((guide.left - preview.left) * scaleX));
+    const y = Math.max(0, Math.round((guide.top - preview.top) * scaleY));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.min(video.videoWidth - x, Math.round(guide.width * scaleX));
+    canvas.height = Math.min(video.videoHeight - y, Math.round(guide.height * scaleY));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not capture the camera image.");
+    context.drawImage(video, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  function handwritingLine(photo) {
+    const canvas = document.createElement("canvas");
+    canvas.width = photo.width;
+    canvas.height = Math.max(1, Math.round(photo.height * 0.35));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare the handwriting image.");
+    context.drawImage(photo, 0, Math.round(photo.height * 0.325), photo.width, canvas.height,
+      0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  function enhanceContrast(canvas) {
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not enhance the handwriting image.");
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const histogram = new Uint32Array(256);
+    const pixels = image.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const gray = Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
+      histogram[gray] += 1;
+    }
+    const cutoff = Math.floor(canvas.width * canvas.height * 0.02);
+    let low = 0;
+    let high = 255;
+    let count = 0;
+    while (low < 255 && count + histogram[low] <= cutoff) count += histogram[low++];
+    count = 0;
+    while (high > low && count + histogram[high] <= cutoff) count += histogram[high--];
+    if (high <= low) return;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const gray = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+      const adjusted = Math.max(0, Math.min(255, Math.round((gray - low) * 255 / (high - low))));
+      pixels[i] = adjusted;
+      pixels[i + 1] = adjusted;
+      pixels[i + 2] = adjusted;
+    }
+    context.putImageData(image, 0, 0);
   }
 
   function clearPhoto() {
@@ -260,14 +323,19 @@
     setStatus(cameraStatus, "Starting camera…", false);
     reader.classList.add("active");
     try {
-      cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
+      });
       cameraPreview.srcObject = cameraStream;
       await cameraPreview.play();
       startCameraButton.hidden = true;
       captureCameraButton.hidden = false;
       stopCameraButton.hidden = false;
+      scanActions.classList.add("scan-actions--camera");
       handwritingGuide.hidden = false;
-      setStatus(cameraStatus, "Place one yarn code inside the guide, then tap Take photo. Video is not recorded.", false);
+      updateGuide();
+      setStatus(cameraStatus, "Fit the label in the square and its code inside the dashed lines, then tap the red shutter.", false);
     } catch (error) {
       stopCamera();
       reader.classList.remove("active");
@@ -293,7 +361,8 @@
     codeInput.value = "";
     setStatus(cameraStatus, "Taking photo…", false);
     try {
-      const image = await captureFrame();
+      const photo = captureFrame();
+      const image = await canvasToBlob(photo);
       stopCamera();
       photoUrl = URL.createObjectURL(image);
       capturedPhoto.src = photoUrl;
@@ -303,13 +372,13 @@
       startCameraButton.textContent = "Retake photo";
       const candidates = [];
       const errors = [];
-      let handwritingCandidate = "";
+      const handwritingCandidates = [];
       function addText(text, joinCharacters) {
         candidates.push.apply(candidates, findDetectedCodes(text));
         if (joinCharacters) {
           const joined = text.trim().replace(/\s+/g, "").replace(/[–—]/g, "-");
           if (/^[a-z0-9-]+$/i.test(joined) && /[0-9]/.test(joined)) {
-            handwritingCandidate = joined;
+            handwritingCandidates.push(joined);
             candidates.push(joined);
           }
         }
@@ -342,9 +411,17 @@
             const transformers = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");
             handwritingReader = await transformers.pipeline("image-to-text", "Xenova/trocr-small-handwritten", { dtype: "q8" });
           }
-          const output = await handwritingReader(image, { max_new_tokens: 64 });
+          const line = handwritingLine(photo);
+          const output = await handwritingReader(await canvasToBlob(line), { max_new_tokens: 64 });
           addText(output[0].generated_text, true);
           matches = workbookMatches();
+          if (!matches.size) {
+            setStatus(cameraStatus, "Checking handwriting with improved contrast…", false);
+            enhanceContrast(line);
+            const enhancedOutput = await handwritingReader(await canvasToBlob(line), { max_new_tokens: 64 });
+            addText(enhancedOutput[0].generated_text, true);
+            matches = workbookMatches();
+          }
         } catch (error) {
           errors.push("Handwriting recognition failed: " + (error && error.message ? error.message : String(error)));
         }
@@ -361,7 +438,9 @@
           possibleCodes.set(normalize(candidate), candidate);
         }
       });
-      if (handwritingCandidate) possibleCodes.set(normalize(handwritingCandidate), handwritingCandidate);
+      handwritingCandidates.forEach(function (candidate) {
+        possibleCodes.set(normalize(candidate), candidate);
+      });
       const code = matches.size === 1 ? matches.values().next().value :
         (possibleCodes.size === 1 ? possibleCodes.values().next().value : "");
       if (!code) {
@@ -376,6 +455,7 @@
       } else {
         setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "Detected code not found in the workbook. Check the text and retake the photo or edit it manually.", true);
       }
+      if (!errors.length) resultsPanel.scrollIntoView({ block: "start", behavior: "auto" });
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
       setStatus(cameraStatus, "Could not read the label text. " + message + " Retake the photo or enter the code manually.", true);
