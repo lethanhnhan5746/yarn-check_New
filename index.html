@@ -56,19 +56,29 @@
         </div>
       </div>
       <p class="hint capture-hint">Fit the label inside the square and the yarn code on one line inside the dashed guide. A handwriting model (about 64 MB) may download automatically if needed.</p>
-      <div id="reader" class="reader">
-        <video id="camera-preview" aria-label="Camera preview" autoplay playsinline muted></video>
+      <div id="photo-reader" class="reader">
         <img id="captured-photo" alt="Captured yarn label" hidden>
-        <div id="handwriting-guide" class="handwriting-guide" aria-hidden="true" hidden>
-          <div class="handwriting-line"></div>
-        </div>
       </div>
-      <div id="scan-actions" class="scan-actions">
-        <button id="start-camera" class="button button-primary" type="button">Start camera</button>
-        <button id="capture-camera" class="button shutter-button" type="button" aria-label="Take photo" title="Take photo" hidden></button>
-        <button id="stop-camera" class="button button-secondary" type="button" hidden>Stop camera</button>
+      <div class="scan-actions">
+        <button id="start-camera" class="button button-primary" type="button">Turn on camera</button>
       </div>
       <p id="camera-status" class="inline-status" role="status">Camera is off.</p>
+      <dialog id="camera-window" class="camera-window" aria-labelledby="camera-title">
+        <h3 id="camera-title">Capture yarn code</h3>
+        <div class="camera-stage">
+          <div id="reader" class="reader">
+            <video id="camera-preview" aria-label="Camera preview" autoplay playsinline muted></video>
+            <div id="handwriting-guide" class="handwriting-guide" aria-hidden="true" hidden>
+              <div class="handwriting-line"></div>
+            </div>
+          </div>
+        </div>
+        <p id="camera-live-status" class="inline-status" role="status">Starting camera…</p>
+        <div class="scan-actions scan-actions--camera">
+          <button id="capture-camera" class="button shutter-button" type="button" aria-label="Take photo" title="Take photo" hidden></button>
+          <button id="stop-camera" class="button button-secondary" type="button" hidden>Stop camera</button>
+        </div>
+      </dialog>
       <div class="divider"><span>or type it in</span></div>
       <form id="lookup-form" class="lookup-form">
         <label class="visually-hidden" for="code-input">Yarn code</label>

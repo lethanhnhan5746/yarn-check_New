@@ -5,12 +5,14 @@
   const fileStatus = document.getElementById("file-status");
   const workbookOptions = document.getElementById("workbook-options");
   const workbookSummary = document.getElementById("workbook-summary");
-  const scanActions = document.getElementById("scan-actions");
   const startCameraButton = document.getElementById("start-camera");
   const captureCameraButton = document.getElementById("capture-camera");
   const stopCameraButton = document.getElementById("stop-camera");
   const cameraStatus = document.getElementById("camera-status");
+  const cameraLiveStatus = document.getElementById("camera-live-status");
+  const cameraWindow = document.getElementById("camera-window");
   const reader = document.getElementById("reader");
+  const photoReader = document.getElementById("photo-reader");
   const cameraPreview = document.getElementById("camera-preview");
   const capturedPhoto = document.getElementById("captured-photo");
   const handwritingGuide = document.getElementById("handwriting-guide");
@@ -32,6 +34,10 @@
   function setStatus(element, message, isError) {
     element.textContent = message;
     element.classList.toggle("no-match", Boolean(isError));
+    if (element === cameraStatus) {
+      cameraLiveStatus.textContent = message;
+      cameraLiveStatus.classList.toggle("no-match", Boolean(isError));
+    }
   }
 
   function normalize(value) {
@@ -198,17 +204,17 @@
   });
 
   function stopCamera() {
-    if (!cameraStream) return;
-    cameraStream.getTracks().forEach(function (track) { track.stop(); });
+    if (cameraStream) cameraStream.getTracks().forEach(function (track) { track.stop(); });
     cameraStream = null;
     cameraPreview.srcObject = null;
     handwritingGuide.hidden = true;
     reader.classList.remove("active");
-    scanActions.classList.remove("scan-actions--camera");
     startCameraButton.hidden = false;
     captureCameraButton.hidden = true;
     stopCameraButton.hidden = true;
+    if (cameraWindow.open) cameraWindow.close();
     setStatus(cameraStatus, "Camera is off.", false);
+    if (!cameraStarting && !handlingCapture) startCameraButton.focus();
   }
 
   function updateGuide() {
@@ -297,6 +303,7 @@
   function clearPhoto() {
     capturedPhoto.hidden = true;
     capturedPhoto.removeAttribute("src");
+    photoReader.classList.remove("active");
     if (photoUrl) URL.revokeObjectURL(photoUrl);
     photoUrl = null;
   }
@@ -319,10 +326,11 @@
     startCameraButton.disabled = true;
     clearPhoto();
     cameraPreview.hidden = false;
-    startCameraButton.textContent = "Start camera";
+    startCameraButton.textContent = "Turn on camera";
     setStatus(cameraStatus, "Starting camera…", false);
-    reader.classList.add("active");
     try {
+      cameraWindow.showModal();
+      reader.classList.add("active");
       cameraStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false
@@ -332,10 +340,10 @@
       startCameraButton.hidden = true;
       captureCameraButton.hidden = false;
       stopCameraButton.hidden = false;
-      scanActions.classList.add("scan-actions--camera");
       handwritingGuide.hidden = false;
       updateGuide();
       setStatus(cameraStatus, "Fit the label in the square and its code inside the dashed lines, then tap the red shutter.", false);
+      captureCameraButton.focus();
     } catch (error) {
       stopCamera();
       reader.classList.remove("active");
@@ -343,6 +351,7 @@
     } finally {
       cameraStarting = false;
       startCameraButton.disabled = false;
+      if (!cameraStream) startCameraButton.focus();
     }
   });
 
@@ -350,6 +359,7 @@
     if (handlingCapture || !cameraStream) return;
     if (!workbook || !records.length) {
       setStatus(fileStatus, "Load a workbook containing yarn codes before capturing.", true);
+      setStatus(cameraStatus, "Stop the camera and load a workbook containing yarn codes before capturing.", true);
       return;
     }
     handlingCapture = true;
@@ -368,7 +378,7 @@
       capturedPhoto.src = photoUrl;
       capturedPhoto.hidden = false;
       cameraPreview.hidden = true;
-      reader.classList.add("active");
+      photoReader.classList.add("active");
       startCameraButton.textContent = "Retake photo";
       const candidates = [];
       const errors = [];
@@ -470,5 +480,10 @@
 
   stopCameraButton.addEventListener("click", function () {
     stopCamera();
+  });
+
+  cameraWindow.addEventListener("cancel", function (event) {
+    event.preventDefault();
+    if (!cameraStarting && !handlingCapture) stopCamera();
   });
 }());
