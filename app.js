@@ -10,6 +10,7 @@
   const stopCameraButton = document.getElementById("stop-camera");
   const cameraStatus = document.getElementById("camera-status");
   const reader = document.getElementById("reader");
+  const cameraPreview = document.getElementById("camera-preview");
   const lookupForm = document.getElementById("lookup-form");
   const codeInput = document.getElementById("code-input");
   const resultsPanel = document.getElementById("results-panel");
@@ -18,9 +19,10 @@
 
   let workbook = null;
   let records = [];
-  let scanner = null;
+  let cameraStream = null;
   let cameraStarting = false;
-  let handlingScan = false;
+  let handlingCapture = false;
+  let ocrWorker = null;
 
   function setStatus(element, message, isError) {
     element.textContent = message;
@@ -187,30 +189,11 @@
     lookup(codeInput.value);
   });
 
-  function scannerFormats() {
-    const formats = window.Html5QrcodeSupportedFormats;
-    return [
-      formats.QR_CODE,
-      formats.CODE_128,
-      formats.CODE_39,
-      formats.CODE_93,
-      formats.EAN_13,
-      formats.EAN_8,
-      formats.UPC_A,
-      formats.UPC_E,
-      formats.ITF,
-      formats.CODABAR,
-      formats.DATA_MATRIX,
-      formats.PDF_417,
-      formats.AZTEC
-    ];
-  }
-
-  async function stopCamera() {
-    if (!scanner || !scanner.isScanning) return;
-    await scanner.stop();
-    scanner.clear();
-    scanner = null;
+  function stopCamera() {
+    if (!cameraStream) return;
+    cameraStream.getTracks().forEach(function (track) { track.stop(); });
+    cameraStream = null;
+    cameraPreview.srcObject = null;
     reader.classList.remove("active");
     startCameraButton.hidden = false;
     captureCameraButton.hidden = true;
@@ -219,7 +202,7 @@
   }
 
   function captureFrame() {
-    const video = reader.querySelector("video");
+    const video = cameraPreview;
     if (!video || !video.videoWidth || !video.videoHeight) {
       return Promise.reject(new Error("The camera image is not ready yet."));
     }
@@ -232,18 +215,21 @@
     context.drawImage(video, 0, 0);
     return new Promise(function (resolve, reject) {
       canvas.toBlob(function (blob) {
-        if (blob) resolve(new File([blob], "yarn-code.jpg", { type: "image/jpeg" }));
+        if (blob) resolve(blob);
         else reject(new Error("Could not capture the camera image."));
-      }, "image/jpeg", 0.95);
+      }, "image/png");
+    });
+  }
+
+  function findDetectedCodes(text) {
+    const candidates = text.match(/[a-z0-9]+(?:[ \t]*[-–—][ \t]*[a-z0-9]+)*/gi) || [];
+    return candidates.map(function (candidate) {
+      return candidate.replace(/[ \t]*[-–—][ \t]*/g, "-");
     });
   }
 
   startCameraButton.addEventListener("click", async function () {
-    if (cameraStarting || (scanner && scanner.isScanning)) return;
-    if (!window.Html5Qrcode) {
-      setStatus(cameraStatus, "Scanner support did not load. Check your internet connection and reload the app.", true);
-      return;
-    }
+    if (cameraStarting || cameraStream) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setStatus(cameraStatus, "Camera access requires HTTPS and a supported mobile browser. You can still type the code.", true);
       return;
@@ -254,41 +240,15 @@
     setStatus(cameraStatus, "Starting camera…", false);
     reader.classList.add("active");
     try {
-      scanner = new Html5Qrcode("reader", { formatsToSupport: scannerFormats(), verbose: false });
-      await scanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: function (width, height) {
-          return {
-            width: Math.min(290, Math.floor(width * 0.86)),
-            height: Math.min(170, Math.floor(height * 0.55))
-          };
-        } },
-        async function (decodedText) {
-          if (handlingScan) return;
-          handlingScan = true;
-          codeInput.value = decodedText;
-          lookup(decodedText);
-          setStatus(cameraStatus, "Code scanned. Camera stopped.", false);
-          try {
-            await stopCamera();
-            setStatus(cameraStatus, "Code scanned. Camera stopped.", false);
-          } catch (error) {
-            setStatus(cameraStatus, "Code scanned, but the camera could not be stopped: " + error.message, true);
-          } finally {
-            handlingScan = false;
-          }
-        },
-        function () {}
-      );
+      cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      cameraPreview.srcObject = cameraStream;
+      await cameraPreview.play();
       startCameraButton.hidden = true;
       captureCameraButton.hidden = false;
       stopCameraButton.hidden = false;
-      setStatus(cameraStatus, "Camera is ready. Center the barcode or QR code, then capture it or wait for automatic scanning.", false);
+      setStatus(cameraStatus, "Center the printed yarn code in the image, then tap Capture code.", false);
     } catch (error) {
-      if (scanner) {
-        try { scanner.clear(); } catch (_clearError) {}
-        scanner = null;
-      }
+      stopCamera();
       reader.classList.remove("active");
       setStatus(cameraStatus, "Could not start the camera. Allow camera access in your browser settings and try again. " + error.message, true);
     } finally {
@@ -298,37 +258,70 @@
   });
 
   captureCameraButton.addEventListener("click", async function () {
-    if (handlingScan || !scanner || !scanner.isScanning) return;
-    handlingScan = true;
+    if (handlingCapture || !cameraStream) return;
+    if (!workbook || !records.length) {
+      setStatus(fileStatus, "Load a workbook containing yarn codes before capturing.", true);
+      return;
+    }
+    if (!window.Tesseract) {
+      setStatus(cameraStatus, "Text recognition did not load. Check your internet connection and reload the app.", true);
+      return;
+    }
+    handlingCapture = true;
     captureCameraButton.disabled = true;
     stopCameraButton.disabled = true;
-    setStatus(cameraStatus, "Capturing code…", false);
+    fileInput.disabled = true;
+    resultsPanel.hidden = true;
+    codeInput.value = "";
+    setStatus(cameraStatus, "Reading label text… The first capture may take longer while text recognition loads.", false);
     try {
       const image = await captureFrame();
-      await stopCamera();
-      const imageScanner = new Html5Qrcode("reader", { formatsToSupport: scannerFormats(), verbose: false });
-      let decodedText;
-      try {
-        decodedText = await imageScanner.scanFile(image, false);
-      } finally {
-        imageScanner.clear();
+      if (!ocrWorker) ocrWorker = await Tesseract.createWorker("eng");
+      const result = await ocrWorker.recognize(image);
+      const candidates = findDetectedCodes(result.data.text);
+      const detected = new Set(candidates.map(normalize));
+      const matches = new Map();
+      records.forEach(function (record) {
+        const key = normalize(record.code);
+        if (detected.has(key)) matches.set(key, record.code);
+      });
+
+      if (matches.size > 1) {
+        setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(matches.values()).join(", ") + ". Capture only one code or enter it manually.", true);
+        return;
       }
-      codeInput.value = decodedText;
-      lookup(decodedText);
-      setStatus(cameraStatus, "Code captured. Camera stopped.", false);
+
+      const possibleCodes = candidates.filter(function (candidate) {
+        return /[0-9]/.test(candidate) && candidate.includes("-");
+      });
+      const uniquePossibleCodes = Array.from(new Set(possibleCodes.map(normalize)));
+      const code = matches.size === 1 ? matches.values().next().value :
+        (uniquePossibleCodes.length === 1 ? possibleCodes[0] : "");
+      if (!code) {
+        setStatus(cameraStatus, "No unique yarn code was found. Move closer, improve lighting, and try again, or enter the code manually.", true);
+        return;
+      }
+
+      codeInput.value = code;
+      lookup(code);
+      if (matches.size) {
+        stopCamera();
+        setStatus(cameraStatus, "Printed code detected. Check it against the label.", false);
+      } else {
+        setStatus(cameraStatus, "Detected code not found in the workbook. Check the text and retry or edit it manually.", true);
+      }
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
-      setStatus(cameraStatus, "Could not capture a barcode or QR code. " + message + " Try again or enter the code manually.", true);
+      setStatus(cameraStatus, "Could not read the label text. " + message + " Try again or enter the code manually.", true);
     } finally {
-      handlingScan = false;
+      handlingCapture = false;
       captureCameraButton.disabled = false;
       stopCameraButton.disabled = false;
+      fileInput.disabled = false;
     }
   });
 
   stopCameraButton.addEventListener("click", function () {
-    stopCamera().catch(function (error) {
-      setStatus(cameraStatus, "Could not stop the camera: " + error.message, true);
-    });
+    stopCamera();
   });
 }());

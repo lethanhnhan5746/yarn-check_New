@@ -143,8 +143,7 @@ select {
   background: #111;
 }
 .reader.active { display: block; }
-.reader video { object-fit: cover; }
-#reader__dashboard_section_csr span, #reader__dashboard_section_csr button { font-size: 12px !important; }
+.reader video { display: block; width: 100%; }
 
 .scan-actions { gap: 9px; flex-wrap: wrap; }
 .reader.active + .scan-actions { margin-top: 12px; }
