@@ -14,7 +14,6 @@
   const reader = document.getElementById("reader");
   const photoReader = document.getElementById("photo-reader");
   const cameraPreview = document.getElementById("camera-preview");
-  const cameraSnapshot = document.getElementById("camera-snapshot");
   const capturedPhoto = document.getElementById("captured-photo");
   const handwritingGuide = document.getElementById("handwriting-guide");
   const lookupForm = document.getElementById("lookup-form");
@@ -204,18 +203,12 @@
     lookup(codeInput.value);
   });
 
-  function stopCameraStream() {
+  function stopCamera() {
     if (cameraStream) cameraStream.getTracks().forEach(function (track) { track.stop(); });
     cameraStream = null;
     cameraPreview.srcObject = null;
     handwritingGuide.hidden = true;
-  }
-
-  function stopCamera() {
-    stopCameraStream();
     reader.classList.remove("active");
-    cameraSnapshot.hidden = true;
-    cameraSnapshot.removeAttribute("src");
     cameraPreview.hidden = false;
     startCameraButton.hidden = false;
     captureCameraButton.hidden = true;
@@ -229,10 +222,12 @@
     if (!cameraStream) return;
     const preview = cameraPreview.getBoundingClientRect();
     const size = Math.floor(Math.min(preview.width, preview.height) * 0.8);
+    if (size <= 0) return;
     handwritingGuide.style.width = size + "px";
     handwritingGuide.style.height = size + "px";
   }
 
+  cameraPreview.addEventListener("loadedmetadata", updateGuide);
   cameraPreview.addEventListener("resize", updateGuide);
   window.addEventListener("resize", updateGuide);
 
@@ -333,8 +328,6 @@
     cameraStarting = true;
     startCameraButton.disabled = true;
     clearPhoto();
-    cameraSnapshot.hidden = true;
-    cameraSnapshot.removeAttribute("src");
     cameraPreview.hidden = false;
     startCameraButton.textContent = "Scan yarn code";
     setStatus(cameraStatus, "Starting camera…", false);
@@ -352,7 +345,8 @@
       stopCameraButton.hidden = false;
       handwritingGuide.hidden = false;
       updateGuide();
-      setStatus(cameraStatus, "Fit the yarn code inside the square, then tap the red shutter.", false);
+      requestAnimationFrame(updateGuide);
+      setStatus(cameraStatus, "Fit the yarn code inside the box, then tap the red button.", false);
       captureCameraButton.focus();
     } catch (error) {
       stopCamera();
@@ -383,14 +377,11 @@
     try {
       const photo = captureFrame();
       const image = await canvasToBlob(photo);
-      stopCameraStream();
+      stopCamera();
       photoUrl = URL.createObjectURL(image);
-      cameraSnapshot.src = photoUrl;
-      cameraSnapshot.hidden = false;
-      cameraPreview.hidden = true;
-      captureCameraButton.hidden = true;
       capturedPhoto.src = photoUrl;
       capturedPhoto.hidden = false;
+      cameraPreview.hidden = true;
       photoReader.classList.add("active");
       startCameraButton.textContent = "Retake photo";
       const candidates = [];
@@ -451,7 +442,6 @@
       }
 
       if (matches.size > 1) {
-        stopCamera();
         setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(matches.values()).join(", ") + ". Retake the photo with one code or enter it manually.", true);
         return;
       }
@@ -468,14 +458,12 @@
       const code = matches.size === 1 ? matches.values().next().value :
         (possibleCodes.size === 1 ? possibleCodes.values().next().value : "");
       if (!code) {
-        stopCamera();
         setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "No unique yarn code was found. Move closer, improve lighting, and retake the photo, or enter the code manually.", true);
         return;
       }
 
       codeInput.value = code;
       lookup(code);
-      stopCamera();
       if (matches.size) {
         setStatus(cameraStatus, (errors.length ? errors.join(" ") + " " : "") + "Code detected. Check it against the label.", errors.length > 0);
       } else {
