@@ -48,6 +48,172 @@
     return normalize(value).replace(/[^a-z0-9]/g, "");
   }
 
+  function isStockEditable(record) {
+    const raw = normalize(record.details["Kanban/Low Consumption"])
+      .replace(/→/g, "->")
+      .replace(/\s+/g, "");
+    return raw === "lc" || raw === "lc->k";
+  }
+
+  function parseStockValue(text) {
+    const raw = String(text == null ? "" : text).trim();
+    if (!raw || raw === "—") {
+      return { value: 0, unit: "kg" };
+    }
+    const match = raw.match(/^(-?\d+(?:[.,]\d+)?)\s*(.*)$/);
+    if (!match) {
+      return { value: 0, unit: "kg" };
+    }
+    const num = parseFloat(match[1].replace(",", "."));
+    const unitText = match[2].trim();
+    const lowerUnit = unitText.toLocaleLowerCase();
+    let unit = "kg";
+    if (lowerUnit.includes("cone") || lowerUnit.includes("cuộn") || lowerUnit.includes("cuon")) {
+      unit = "cones";
+    } else if (lowerUnit.includes("kg")) {
+      unit = "kg";
+    } else if (unitText) {
+      unit = unitText;
+    }
+    return { value: Number.isFinite(num) ? Math.max(0, num) : 0, unit: unit };
+  }
+
+  function formatStockNumber(value) {
+    const rounded = Math.round(Math.max(0, value) * 1000) / 1000;
+    return String(rounded);
+  }
+
+  function createStockEditor(record, stockValueElement) {
+    const parsed = parseStockValue(record.details["Actual Stock Check"]);
+    let currentValue = parsed.value;
+    let currentUnit = parsed.unit;
+
+    const editor = document.createElement("div");
+    editor.className = "stock-editor";
+
+    const header = document.createElement("div");
+    header.className = "stock-editor-header";
+    const title = document.createElement("span");
+    title.className = "stock-editor-title";
+    title.textContent = "Update Actual Stock Check";
+    const hint = document.createElement("span");
+    hint.className = "stock-editor-badge";
+    hint.textContent = record.details["Kanban/Low Consumption"];
+    header.append(title, hint);
+
+    const inputRow = document.createElement("div");
+    inputRow.className = "stock-editor-row";
+
+    const valueInput = document.createElement("input");
+    valueInput.type = "number";
+    valueInput.inputMode = "decimal";
+    valueInput.step = "any";
+    valueInput.min = "0";
+    valueInput.className = "stock-value-input";
+    valueInput.value = formatStockNumber(currentValue);
+    valueInput.setAttribute("aria-label", "Actual Stock Check value");
+
+    const unitSelect = document.createElement("select");
+    unitSelect.className = "stock-unit-select";
+    unitSelect.setAttribute("aria-label", "Unit");
+    const unitOptions = [
+      { value: "kg", label: "Kg" },
+      { value: "cones", label: "Cones (cuộn)" }
+    ];
+    if (!unitOptions.some(function (opt) { return opt.value === currentUnit; })) {
+      unitOptions.push({ value: currentUnit, label: currentUnit });
+    }
+    unitOptions.forEach(function (opt) {
+      const option = document.createElement("option");
+      option.value = opt.value;
+      option.textContent = opt.label;
+      if (opt.value === currentUnit) option.selected = true;
+      unitSelect.appendChild(option);
+    });
+
+    inputRow.append(valueInput, unitSelect);
+
+    const stepRow = document.createElement("div");
+    stepRow.className = "stock-editor-step-row";
+
+    const minusBtn = document.createElement("button");
+    minusBtn.type = "button";
+    minusBtn.className = "button stock-step-btn";
+    minusBtn.textContent = "−";
+    minusBtn.setAttribute("aria-label", "Decrease stock");
+
+    const stepWrap = document.createElement("label");
+    stepWrap.className = "stock-factor-wrap";
+    const stepLabel = document.createElement("span");
+    stepLabel.textContent = "Step (±)";
+    const stepInput = document.createElement("input");
+    stepInput.type = "number";
+    stepInput.inputMode = "decimal";
+    stepInput.step = "any";
+    stepInput.min = "0.001";
+    stepInput.value = "1";
+    stepInput.className = "stock-factor-input";
+    stepInput.setAttribute("aria-label", "Increment/decrement step");
+    stepWrap.append(stepLabel, stepInput);
+
+    const plusBtn = document.createElement("button");
+    plusBtn.type = "button";
+    plusBtn.className = "button stock-step-btn";
+    plusBtn.textContent = "+";
+    plusBtn.setAttribute("aria-label", "Increase stock");
+
+    stepRow.append(minusBtn, stepWrap, plusBtn);
+
+    function commit() {
+      const display = formatStockNumber(currentValue) + " " + currentUnit;
+      record.details["Actual Stock Check"] = display;
+      stockValueElement.textContent = display;
+      valueInput.value = formatStockNumber(currentValue);
+    }
+
+    function getStep() {
+      const parsedStep = parseFloat(String(stepInput.value).replace(",", "."));
+      return Number.isFinite(parsedStep) && parsedStep > 0 ? parsedStep : 1;
+    }
+
+    valueInput.addEventListener("input", function () {
+      const raw = String(valueInput.value).trim();
+      if (raw === "") return;
+      const parsedVal = parseFloat(raw.replace(",", "."));
+      if (!Number.isFinite(parsedVal)) return;
+      currentValue = Math.max(0, parsedVal);
+      const display = formatStockNumber(currentValue) + " " + currentUnit;
+      record.details["Actual Stock Check"] = display;
+      stockValueElement.textContent = display;
+    });
+
+    valueInput.addEventListener("blur", function () {
+      if (String(valueInput.value).trim() === "") {
+        valueInput.value = formatStockNumber(currentValue);
+      } else {
+        commit();
+      }
+    });
+
+    unitSelect.addEventListener("change", function () {
+      currentUnit = unitSelect.value;
+      commit();
+    });
+
+    minusBtn.addEventListener("click", function () {
+      currentValue = Math.max(0, currentValue - getStep());
+      commit();
+    });
+
+    plusBtn.addEventListener("click", function () {
+      currentValue = Math.max(0, currentValue + getStep());
+      commit();
+    });
+
+    editor.append(header, inputRow, stepRow);
+    return editor;
+  }
+
   const categories = [
     { sheet: "Yarn Required New", label: "Required - New", key: "yarnrequirednew", status: "required" },
     { sheet: "Yarn Not Required", label: "Not required", key: "yarnnotrequired", status: "not-required" },
@@ -186,14 +352,21 @@
       const codeValue = document.createElement("dd");
       codeValue.textContent = record.code;
       details.append(codeTerm, codeValue);
+      let stockValueElement = null;
       displayFields.forEach(function (field) {
         const term = document.createElement("dt");
         term.textContent = field.label;
         const value = document.createElement("dd");
         value.textContent = record.details[field.label];
+        if (field.header === "actualstockcheck") {
+          stockValueElement = value;
+        }
         details.append(term, value);
       });
       card.append(badge, details);
+      if (stockValueElement && isStockEditable(record)) {
+        card.appendChild(createStockEditor(record, stockValueElement));
+      }
       resultList.appendChild(card);
     });
   }
@@ -233,8 +406,13 @@
   cameraPreview.muted = true;
   cameraPreview.controls = false;
   cameraPreview.addEventListener("webkitbeginfullscreen", function () {
-    if (typeof cameraPreview.webkitExitFullscreen === "function") {
-      cameraPreview.webkitExitFullscreen();
+    setStatus(cameraStatus, "This in-app browser opened video mode. Please open this page in Safari or Chrome for live scanning.", true);
+  });
+  cameraPreview.addEventListener("pause", function () {
+    if (cameraStream && !handlingCapture && !cameraStarting) {
+      cameraPreview.play().catch(function () {
+        setStatus(cameraStatus, "Camera preview paused. Open this page in Safari or Chrome for live scanning.", true);
+      });
     }
   });
   cameraPreview.addEventListener("loadedmetadata", updateGuide);
