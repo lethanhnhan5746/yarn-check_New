@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -152,8 +153,20 @@
             <button id="wms-mode-view" class="wms-mode-btn is-active" type="button" aria-pressed="true">View</button>
             <button id="wms-mode-edit" class="wms-mode-btn" type="button" aria-pressed="false">Edit Layout</button>
           </div>
+          <button id="wms-sync-btn" class="wms-sync-badge wms-sync-badge--local" type="button" title="Configure multi-device cloud synchronization">
+            <i class="wms-sync-dot" aria-hidden="true"></i>
+            <span id="wms-sync-label">Local Only</span>
+          </button>
         </div>
       </header>
+
+      <div id="wms-conflict-banner" class="wms-conflict-banner" role="alert" hidden>
+        <span id="wms-conflict-text">Another device updated this warehouse layout.</span>
+        <div class="wms-conflict-actions">
+          <button id="wms-conflict-reload" class="button wms-btn-primary wms-mini-btn" type="button">Reload Latest Version</button>
+          <button id="wms-conflict-dismiss" class="button wms-mini-btn" type="button">Dismiss</button>
+        </div>
+      </div>
 
       <div class="wms-summary-grid" aria-label="Warehouse summary">
         <button id="wms-card-racks" class="wms-summary-card is-active" type="button">
@@ -244,9 +257,46 @@
       </form>
     </dialog>
 
+    <dialog id="wms-sync-dialog" class="wms-dialog wms-sync-dialog" aria-labelledby="wms-sync-title">
+      <form id="wms-sync-form" method="dialog">
+        <h3 id="wms-sync-title">Cloud Sync Settings (Supabase)</h3>
+        <p class="wms-dialog-desc">Connect a Supabase project to synchronize the LC Rack Layout across multiple devices in real time. Run <code>supabase-setup.sql</code> once in your Supabase SQL Editor first.</p>
+        <p id="wms-sync-detail" class="wms-sync-detail"></p>
+        <label class="wms-field" for="wms-sync-url">
+          <span>Supabase Project URL</span>
+          <input id="wms-sync-url" type="url" placeholder="https://your-project.supabase.co" autocomplete="off">
+        </label>
+        <label class="wms-field" for="wms-sync-key">
+          <span>Supabase Public anon Key</span>
+          <input id="wms-sync-key" type="password" placeholder="eyJhbGciOi..." autocomplete="off">
+        </label>
+        <div class="wms-dims-grid">
+          <label class="wms-field" for="wms-sync-layout-id">
+            <span>Layout ID</span>
+            <input id="wms-sync-layout-id" type="text" placeholder="lc-warehouse" value="lc-warehouse">
+          </label>
+          <label class="wms-field" for="wms-sync-user">
+            <span>Your Name / Device</span>
+            <input id="wms-sync-user" type="text" placeholder="e.g. Tablet 1">
+          </label>
+        </div>
+        <p class="wms-sync-security-note">Use only the public <strong>anon</strong> key in browser apps — never enter a <code>service_role</code> secret key.</p>
+        <div class="wms-dialog-actions wms-dialog-actions--spread">
+          <button id="wms-sync-disconnect" class="button wms-tool-btn wms-tool-btn--danger" type="button">Disconnect</button>
+          <div class="wms-dialog-actions-right">
+            <button id="wms-sync-now" class="button wms-tool-btn" type="button">Sync Now</button>
+            <button id="wms-sync-cancel" class="button wms-tool-btn" type="button">Close</button>
+            <button class="button wms-btn-primary wms-tool-btn" type="submit">Save &amp; Connect</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
     <footer>Files are processed locally in your browser and are not uploaded.</footer>
   </main>
 
+  <script src="cloud-config.js"></script>
+  <script src="rack-sync.js"></script>
   <script src="rack-layout.js"></script>
   <script src="app.js"></script>
 </body>

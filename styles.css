@@ -1476,6 +1476,83 @@ select {
   margin-top: 14px;
 }
 
+/* Cloud Sync status badge & conflict banner */
+.wms-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, .25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .1);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wms-sync-badge:hover { background: rgba(255, 255, 255, .18); }
+.wms-sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.wms-sync-badge--synced { border-color: rgba(74, 222, 128, .6); color: #dcfce7; }
+.wms-sync-badge--synced .wms-sync-dot { background: #22c55e; }
+.wms-sync-badge--saving { border-color: rgba(251, 191, 36, .65); color: #fef3c7; }
+.wms-sync-badge--saving .wms-sync-dot { background: #f59e0b; }
+.wms-sync-badge--syncing { border-color: rgba(96, 165, 250, .7); color: #dbeafe; }
+.wms-sync-badge--syncing .wms-sync-dot { background: #3b82f6; }
+.wms-sync-badge--offline { border-color: rgba(251, 146, 60, .7); color: #ffedd5; }
+.wms-sync-badge--offline .wms-sync-dot { background: #f97316; }
+.wms-sync-badge--error { border-color: rgba(248, 113, 113, .75); color: #fee2e2; }
+.wms-sync-badge--error .wms-sync-dot { background: #ef4444; }
+.wms-sync-badge--local .wms-sync-dot { background: #cbd5e1; }
+
+.wms-conflict-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1.5px solid #dc2626;
+  border-radius: 9px;
+  background: #fef2f2;
+  color: #7f1d1d;
+  font-size: 12px;
+  font-weight: 700;
+}
+.wms-conflict-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.wms-sync-dialog { width: min(100% - 32px, 460px); }
+.wms-sync-detail {
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11px;
+}
+.wms-sync-security-note {
+  margin: 4px 0 0;
+  font-size: 10.5px;
+  color: #64748b;
+}
+.wms-dialog-actions--spread {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.wms-dialog-actions-right {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 1024px) {
   .wms-summary-grid { grid-template-columns: repeat(2, 1fr); }
   .wms-workspace { grid-template-columns: 1fr; }

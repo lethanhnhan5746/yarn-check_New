@@ -221,6 +221,9 @@
   let historyPast = [];
   let historyFuture = [];
   let loadedUpdatedAt = savedLayout.updatedAt || null;
+  let cloudVersion = Number.isFinite(savedLayout.cloudVersion) ? savedLayout.cloudVersion : 0;
+  let lastModifiedBy = savedLayout.updatedBy || "";
+  let pendingConflictRow = null;
 
   let selectedRackId = null;
   let selectedFloorId = null;
@@ -351,7 +354,10 @@
     dom.statFloors.textContent = String(stats.totalFloors);
     dom.statOccupied.textContent = String(stats.occupiedFloors);
     dom.statAvailable.textContent = String(stats.availableFloors);
-    dom.updatedAtEl.textContent = "Last updated: " + formatTimestamp(savedLayout.updatedAt);
+    const metaParts = ["Last updated: " + formatTimestamp(savedLayout.updatedAt)];
+    if (cloudVersion > 0) metaParts.push("v" + cloudVersion);
+    if (lastModifiedBy) metaParts.push("by " + lastModifiedBy);
+    dom.updatedAtEl.textContent = metaParts.join(" · ");
 
     dom.cardRacks.classList.toggle("is-active", activeFilter === null);
     dom.cardOccupied.classList.toggle("is-active", activeFilter === "occupied");
@@ -1380,7 +1386,132 @@
     return true;
   }
 
-  function saveChanges() {
+  function applyRemoteRow(row, source) {
+    if (!row || !row.layout_json || !Array.isArray(row.layout_json.racks)) return;
+    const remoteVersion = Number.isFinite(row.version) ? row.version : 0;
+
+    // Ignore stale/duplicate events
+    if (remoteVersion > 0 && remoteVersion === cloudVersion && source !== "force") {
+      return;
+    }
+
+    // Never overwrite unsaved edits in Edit Mode — show conflict banner instead
+    if (editMode && hasUnsavedChanges && source !== "force") {
+      pendingConflictRow = row;
+      showConflictBanner(row);
+      setStatus(
+        "Another device (" + (row.updated_by || "unknown") + ") saved v" + remoteVersion +
+        ". Reload the latest version before saving to avoid overwriting their changes.",
+        "error"
+      );
+      return;
+    }
+
+    pendingConflictRow = null;
+    hideConflictBanner();
+    const nextLayout = cloneData(row.layout_json);
+    nextLayout.updatedAt = row.updated_at || new Date().toISOString();
+    nextLayout.updatedBy = row.updated_by || "";
+    nextLayout.cloudVersion = remoteVersion;
+
+    savedLayout = nextLayout;
+    workingLayout = cloneData(savedLayout);
+    loadedUpdatedAt = savedLayout.updatedAt;
+    cloudVersion = remoteVersion;
+    lastModifiedBy = savedLayout.updatedBy;
+    hasUnsavedChanges = false;
+    historyPast = [];
+    historyFuture = [];
+    persistLayout(savedLayout);
+    rebuildCodeIndex();
+
+    if (source === "realtime" || source === "poll" || source === "reconnect") {
+      setStatus(
+        "Synced v" + remoteVersion + (lastModifiedBy ? " from " + lastModifiedBy : "") + ".",
+        "success"
+      );
+    }
+    if (dom && !dom.layoutView.hidden) {
+      renderAll();
+    }
+  }
+
+  function showConflictBanner(row) {
+    if (!dom || !dom.conflictBanner) return;
+    const who = row && row.updated_by ? row.updated_by : "another device";
+    const ver = row && row.version ? " (v" + row.version + ")" : "";
+    dom.conflictText.textContent = "Conflict detected: " + who + " updated the warehouse layout" + ver + ". Reload before saving.";
+    dom.conflictBanner.hidden = false;
+  }
+
+  function hideConflictBanner() {
+    if (!dom || !dom.conflictBanner) return;
+    dom.conflictBanner.hidden = true;
+  }
+
+  function renderSyncStatus(syncInfo) {
+    if (!dom || !dom.syncBtn || !dom.syncLabel) return;
+    const labels = {
+      local: "Local Only",
+      synced: "Synced",
+      saving: "Saving…",
+      syncing: "Syncing…",
+      offline: "Offline",
+      error: "Sync Error"
+    };
+    const st = (syncInfo && syncInfo.state) || "local";
+    dom.syncBtn.className = "wms-sync-badge wms-sync-badge--" + st;
+    dom.syncLabel.textContent = labels[st] || st;
+    if (dom.syncDetail) {
+      const parts = ["Status: " + (labels[st] || st)];
+      if (syncInfo && syncInfo.lastSyncedAt) {
+        parts.push("Last synced: " + formatTimestamp(syncInfo.lastSyncedAt));
+      }
+      if (syncInfo && syncInfo.lastError) {
+        parts.push("Error: " + syncInfo.lastError);
+      }
+      dom.syncDetail.textContent = parts.join(" · ");
+    }
+  }
+
+  async function saveChanges() {
+    // Cloud save path (centralized database with atomic version conflict prevention)
+    if (window.YarnRackSync && window.YarnRackSync.isConfigured()) {
+      dom.saveBtn.disabled = true;
+      setStatus("Saving changes to cloud database…", "");
+      const result = await window.YarnRackSync.pushLayout(workingLayout, cloudVersion);
+
+      if (result.status === "conflict") {
+        pendingConflictRow = result.serverRow || null;
+        showConflictBanner(result.serverRow || {});
+        setStatus(
+          "Save blocked: another device updated this layout first. Click Reload Latest Version to continue safely.",
+          "error"
+        );
+        updateToolbarState();
+        return;
+      }
+
+      if (result.status === "offline") {
+        setStatus("Device is offline. Changes are kept in your draft — reconnect and click Save Changes to sync.", "error");
+        updateToolbarState();
+        return;
+      }
+
+      if (result.status === "error") {
+        setStatus("Cloud save failed: " + (result.error || "Unknown error"), "error");
+        updateToolbarState();
+        return;
+      }
+
+      if (result.status === "saved" && result.row) {
+        applyRemoteRow(result.row, "force");
+        setStatus("Saved and synced v" + cloudVersion + " to all devices.", "success");
+        return;
+      }
+    }
+
+    // Local-only fallback when no cloud database is configured
     try {
       const latestRaw = localStorage.getItem(STORAGE_KEY);
       if (latestRaw) {
@@ -1406,7 +1537,7 @@
     historyPast = [];
     historyFuture = [];
     rebuildCodeIndex();
-    setStatus("Warehouse layout changes saved successfully.", "success");
+    setStatus("Saved locally (connect Cloud Sync for multi-device synchronization).", "success");
     renderAll();
   }
 
@@ -1694,6 +1825,22 @@
       arrangeCountLabel: document.getElementById("wms-arrange-count-label"),
       arrangeCountInput: document.getElementById("wms-arrange-count"),
       arrangeCancelBtn: document.getElementById("wms-arrange-cancel"),
+      syncBtn: document.getElementById("wms-sync-btn"),
+      syncLabel: document.getElementById("wms-sync-label"),
+      syncDetail: document.getElementById("wms-sync-detail"),
+      syncDialog: document.getElementById("wms-sync-dialog"),
+      syncForm: document.getElementById("wms-sync-form"),
+      syncUrlInput: document.getElementById("wms-sync-url"),
+      syncKeyInput: document.getElementById("wms-sync-key"),
+      syncLayoutIdInput: document.getElementById("wms-sync-layout-id"),
+      syncUserInput: document.getElementById("wms-sync-user"),
+      syncDisconnectBtn: document.getElementById("wms-sync-disconnect"),
+      syncNowBtn: document.getElementById("wms-sync-now"),
+      syncCancelBtn: document.getElementById("wms-sync-cancel"),
+      conflictBanner: document.getElementById("wms-conflict-banner"),
+      conflictText: document.getElementById("wms-conflict-text"),
+      conflictReloadBtn: document.getElementById("wms-conflict-reload"),
+      conflictDismissBtn: document.getElementById("wms-conflict-dismiss"),
       undoBtn: document.getElementById("wms-undo-btn"),
       redoBtn: document.getElementById("wms-redo-btn"),
       saveBtn: document.getElementById("rack-save-btn"),
@@ -1750,6 +1897,77 @@
     if (dom.arrangeCancelBtn) {
       dom.arrangeCancelBtn.addEventListener("click", function () {
         dom.arrangeDialog.close();
+      });
+    }
+
+    if (dom.conflictReloadBtn) {
+      dom.conflictReloadBtn.addEventListener("click", async function () {
+        if (pendingConflictRow) {
+          applyRemoteRow(pendingConflictRow, "force");
+          setStatus("Reloaded latest warehouse layout (v" + cloudVersion + ").", "success");
+          return;
+        }
+        if (window.YarnRackSync && window.YarnRackSync.isConfigured()) {
+          const result = await window.YarnRackSync.fetchRemoteLayout();
+          if (result.status === "ok" && result.row) {
+            applyRemoteRow(result.row, "force");
+            setStatus("Reloaded latest warehouse layout (v" + cloudVersion + ").", "success");
+          }
+        }
+      });
+    }
+    if (dom.conflictDismissBtn) {
+      dom.conflictDismissBtn.addEventListener("click", hideConflictBanner);
+    }
+
+    if (dom.syncBtn && dom.syncDialog && window.YarnRackSync) {
+      dom.syncBtn.addEventListener("click", function () {
+        const s = window.YarnRackSync.getSettings();
+        dom.syncUrlInput.value = s.supabaseUrl || "";
+        dom.syncKeyInput.value = s.supabaseAnonKey || "";
+        dom.syncLayoutIdInput.value = s.layoutId || "lc-warehouse";
+        dom.syncUserInput.value = s.userName || "";
+        renderSyncStatus(window.YarnRackSync.getState());
+        dom.syncDialog.showModal();
+      });
+      dom.syncCancelBtn.addEventListener("click", function () {
+        dom.syncDialog.close();
+      });
+      dom.syncNowBtn.addEventListener("click", async function () {
+        const result = await window.YarnRackSync.fetchRemoteLayout();
+        if (result.status === "ok" && result.row) {
+          applyRemoteRow(result.row, "poll");
+        } else if (result.status === "ok" && !result.row) {
+          setStatus("Connected to Supabase. No cloud layout saved yet — click Edit Layout → Save Changes to publish.", "warn");
+        }
+      });
+      dom.syncDisconnectBtn.addEventListener("click", function () {
+        if (!window.confirm("Disconnect this device from cloud sync and switch to Local Only mode?")) return;
+        window.YarnRackSync.disconnect();
+        dom.syncDialog.close();
+        setStatus("Disconnected from cloud sync (Local Only mode).", "");
+      });
+      dom.syncForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.YarnRackSync.configure({
+          supabaseUrl: dom.syncUrlInput.value,
+          supabaseAnonKey: dom.syncKeyInput.value,
+          layoutId: dom.syncLayoutIdInput.value,
+          userName: dom.syncUserInput.value
+        });
+        dom.syncDialog.close();
+        const result = await window.YarnRackSync.fetchRemoteLayout();
+        if (result.status === "ok" && result.row) {
+          applyRemoteRow(result.row, "force");
+          setStatus("Connected and synced v" + cloudVersion + ".", "success");
+        } else if (result.status === "ok" && !result.row) {
+          setStatus("Connected! Click Edit Layout → Save Changes to publish the initial layout to the cloud.", "success");
+        }
+      });
+
+      window.YarnRackSync.init({
+        onStatusChange: renderSyncStatus,
+        onRemoteUpdate: applyRemoteRow
       });
     }
     dom.undoBtn.addEventListener("click", undo);
