@@ -9,6 +9,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -40,6 +41,26 @@
         <p id="workbook-summary" class="hint"></p>
         <button id="export-workbook" class="button button-secondary export-button" type="button">Export Excel</button>
       </div>
+      <div id="quick-view-section" class="quick-view-section" hidden>
+        <div class="quick-view-actions" role="tablist" aria-label="Yarn status quick views">
+          <button id="qv-not-required-btn" class="button quick-view-btn quick-view-btn--not-required" type="button" role="tab" aria-selected="false" aria-controls="quick-view-panel">
+            <span>Yarn Not Required</span>
+            <span id="qv-not-required-count" class="quick-view-count">0</span>
+          </button>
+          <button id="qv-pending-btn" class="button quick-view-btn quick-view-btn--pending" type="button" role="tab" aria-selected="false" aria-controls="quick-view-panel">
+            <span>Stock Check Pending</span>
+            <span id="qv-pending-count" class="quick-view-count">0</span>
+          </button>
+        </div>
+        <div id="quick-view-panel" class="quick-view-panel" role="tabpanel" hidden>
+          <div class="quick-view-header">
+            <h3 id="quick-view-title"></h3>
+            <button id="quick-view-close" class="quick-view-close" type="button" aria-label="Close quick view">Hide</button>
+          </div>
+          <p id="quick-view-subtitle" class="hint quick-view-subtitle"></p>
+          <div id="quick-view-list" class="quick-view-list"></div>
+        </div>
+      </div>
     </section>
 
     <section class="panel scan-panel" aria-labelledby="scan-heading">
@@ -50,7 +71,7 @@
           <p>Searches all three production-status worksheets.</p>
         </div>
       </div>
-      <p class="hint capture-hint">Fit the label inside the square and the yarn code on one line inside the dashed guide. A handwriting model (about 64 MB) may download automatically if needed.</p>
+      <p class="hint capture-hint">Align the yarn code (for example after <strong>Item:</strong>) inside the compact square box. Reversed labels are automatically rotated and retried. A handwriting model (about 64 MB) may download automatically if needed.</p>
       <div id="photo-reader" class="reader">
         <img id="captured-photo" alt="Captured yarn label" hidden>
       </div>

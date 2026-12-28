@@ -6,6 +6,16 @@
   const workbookOptions = document.getElementById("workbook-options");
   const workbookSummary = document.getElementById("workbook-summary");
   const exportWorkbookButton = document.getElementById("export-workbook");
+  const quickViewSection = document.getElementById("quick-view-section");
+  const qvNotRequiredBtn = document.getElementById("qv-not-required-btn");
+  const qvPendingBtn = document.getElementById("qv-pending-btn");
+  const qvNotRequiredCount = document.getElementById("qv-not-required-count");
+  const qvPendingCount = document.getElementById("qv-pending-count");
+  const quickViewPanel = document.getElementById("quick-view-panel");
+  const quickViewTitle = document.getElementById("quick-view-title");
+  const quickViewSubtitle = document.getElementById("quick-view-subtitle");
+  const quickViewList = document.getElementById("quick-view-list");
+  const quickViewClose = document.getElementById("quick-view-close");
   const startCameraButton = document.getElementById("start-camera");
   const captureCameraButton = document.getElementById("capture-camera");
   const stopCameraButton = document.getElementById("stop-camera");
@@ -24,6 +34,7 @@
   const resultList = document.getElementById("result-list");
 
   let workbook = null;
+  let originalFileBuffer = null;
   let fileHandle = null;
   let autoSaveTimer = null;
   let isSavingFile = false;
@@ -31,6 +42,7 @@
   let records = [];
   let modifiedRecords = new Set();
   let hasUnexportedChanges = false;
+  let activeQuickView = null;
   let cameraStream = null;
   let cameraStarting = false;
   let handlingCapture = false;
@@ -140,6 +152,255 @@
     return /\.xlsx$/i.test(String(fileName || ""));
   }
 
+  function isPreservableWorkbookName(fileName) {
+    return /\.(xlsx|xlsm)$/i.test(String(fileName || ""));
+  }
+
+  function canPreserveXlsxFormat() {
+    return Boolean(
+      workbook &&
+      originalFileBuffer &&
+      window.JSZip &&
+      isPreservableWorkbookName(workbook.name)
+    );
+  }
+
+  function colIndexToLetter(colIndex) {
+    let n = colIndex + 1;
+    let letters = "";
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      letters = String.fromCharCode(65 + rem) + letters;
+      n = Math.floor((n - 1) / 26);
+    }
+    return letters;
+  }
+
+  function cellRefToColIndex(ref) {
+    const match = String(ref || "").match(/^([A-Z]+)/i);
+    if (!match) return -1;
+    const letters = match[1].toUpperCase();
+    let index = 0;
+    for (let i = 0; i < letters.length; i += 1) {
+      index = index * 26 + (letters.charCodeAt(i) - 64);
+    }
+    return index - 1;
+  }
+
+  function normalizeZipPath(target) {
+    const clean = String(target || "").replace(/\\/g, "/");
+    if (clean.startsWith("/")) return clean.replace(/^\/+/, "");
+    if (clean.startsWith("xl/")) return clean;
+    const parts = ("xl/" + clean).split("/");
+    const resolved = [];
+    parts.forEach(function (part) {
+      if (!part || part === ".") return;
+      if (part === "..") resolved.pop();
+      else resolved.push(part);
+    });
+    return resolved.join("/");
+  }
+
+  async function resolveWorksheetZipPaths(zip) {
+    const map = new Map();
+    const workbookEntry = zip.file("xl/workbook.xml");
+    const relsEntry = zip.file("xl/_rels/workbook.xml.rels");
+    if (!workbookEntry || !relsEntry) return map;
+
+    const parser = new DOMParser();
+    const workbookDoc = parser.parseFromString(await workbookEntry.async("string"), "application/xml");
+    const relsDoc = parser.parseFromString(await relsEntry.async("string"), "application/xml");
+
+    const relTargets = new Map();
+    const relNodes = relsDoc.getElementsByTagName("Relationship");
+    for (let i = 0; i < relNodes.length; i += 1) {
+      const rel = relNodes[i];
+      const id = rel.getAttribute("Id");
+      const target = rel.getAttribute("Target");
+      if (id && target) relTargets.set(id, normalizeZipPath(target));
+    }
+
+    const sheetNodes = workbookDoc.getElementsByTagName("sheet");
+    for (let i = 0; i < sheetNodes.length; i += 1) {
+      const sheet = sheetNodes[i];
+      const name = sheet.getAttribute("name");
+      const rId =
+        sheet.getAttribute("r:id") ||
+        sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+      if (name && rId && relTargets.has(rId)) {
+        map.set(name, relTargets.get(rId));
+      }
+    }
+    return map;
+  }
+
+  function ensureRowElement(doc, sheetData, rowNumber, ns) {
+    const rows = sheetData.childNodes;
+    let insertBefore = null;
+    for (let i = 0; i < rows.length; i += 1) {
+      const node = rows[i];
+      if (node.nodeType !== 1 || node.localName !== "row") continue;
+      const rAttr = parseInt(node.getAttribute("r"), 10);
+      if (rAttr === rowNumber) return node;
+      if (rAttr > rowNumber) {
+        insertBefore = node;
+        break;
+      }
+    }
+    const rowEl = ns ? doc.createElementNS(ns, "row") : doc.createElement("row");
+    rowEl.setAttribute("r", String(rowNumber));
+    sheetData.insertBefore(rowEl, insertBefore);
+    return rowEl;
+  }
+
+  function ensureCellElement(doc, rowEl, rowNumber, colIndex, ns) {
+    const targetRef = colIndexToLetter(colIndex) + String(rowNumber);
+    const cells = rowEl.childNodes;
+    let insertBefore = null;
+    for (let i = 0; i < cells.length; i += 1) {
+      const node = cells[i];
+      if (node.nodeType !== 1 || node.localName !== "c") continue;
+      const ref = node.getAttribute("r");
+      if (ref && ref.toUpperCase() === targetRef) return node;
+      const cIdx = cellRefToColIndex(ref);
+      if (cIdx > colIndex) {
+        insertBefore = node;
+        break;
+      }
+    }
+    const cellEl = ns ? doc.createElementNS(ns, "c") : doc.createElement("c");
+    cellEl.setAttribute("r", targetRef);
+    rowEl.insertBefore(cellEl, insertBefore);
+    return cellEl;
+  }
+
+  function setInlineStringCell(doc, cellEl, textValue, ns) {
+    cellEl.setAttribute("t", "inlineStr");
+    // Remove only value/formula/inline-string children so style attributes (s) stay intact
+    while (cellEl.firstChild) {
+      cellEl.removeChild(cellEl.firstChild);
+    }
+    const isEl = ns ? doc.createElementNS(ns, "is") : doc.createElement("is");
+    const tEl = ns ? doc.createElementNS(ns, "t") : doc.createElement("t");
+    tEl.setAttribute("xml:space", "preserve");
+    tEl.textContent = String(textValue == null ? "" : textValue);
+    isEl.appendChild(tEl);
+    cellEl.appendChild(isEl);
+  }
+
+  function updateSheetDimension(doc, maxRow0Based, maxCol0Based) {
+    const dimNodes = doc.getElementsByTagName("dimension");
+    if (!dimNodes.length) return;
+    const dim = dimNodes[0];
+    const ref = dim.getAttribute("ref");
+    if (!ref) return;
+    const range = XLSX.utils.decode_range(ref);
+    let changed = false;
+    if (maxRow0Based > range.e.r) {
+      range.e.r = maxRow0Based;
+      changed = true;
+    }
+    if (maxCol0Based > range.e.c) {
+      range.e.c = maxCol0Based;
+      changed = true;
+    }
+    if (changed) {
+      dim.setAttribute("ref", XLSX.utils.encode_range(range));
+    }
+  }
+
+  function patchWorksheetXml(xmlText, updates) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xmlText, "application/xml");
+    const parseError = doc.getElementsByTagName("parsererror");
+    if (parseError.length) {
+      throw new Error("Could not parse worksheet XML.");
+    }
+    const root = doc.documentElement;
+    const ns = root.namespaceURI || "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const sheetDataNodes = doc.getElementsByTagName("sheetData");
+    if (!sheetDataNodes.length) {
+      throw new Error("Worksheet XML is missing sheetData.");
+    }
+    const sheetData = sheetDataNodes[0];
+    let maxRow0 = 0;
+    let maxCol0 = 0;
+
+    updates.forEach(function (update) {
+      const rowNum = update.row + 1;
+      const rowEl = ensureRowElement(doc, sheetData, rowNum, ns);
+      const cellEl = ensureCellElement(doc, rowEl, rowNum, update.col, ns);
+      setInlineStringCell(doc, cellEl, update.value, ns);
+      if (update.row > maxRow0) maxRow0 = update.row;
+      if (update.col > maxCol0) maxCol0 = update.col;
+    });
+
+    updateSheetDimension(doc, maxRow0, maxCol0);
+    return new XMLSerializer().serializeToString(doc);
+  }
+
+  async function buildPreservedXlsxBuffer() {
+    const zip = await JSZip.loadAsync(originalFileBuffer.slice(0));
+    const sheetPaths = await resolveWorksheetZipPaths(zip);
+    const updatesBySheet = new Map();
+
+    modifiedRecords.forEach(function (record) {
+      if (!record.sheetName) return;
+      if (!updatesBySheet.has(record.sheetName)) {
+        updatesBySheet.set(record.sheetName, []);
+      }
+      const list = updatesBySheet.get(record.sheetName);
+      if (record.wroteStockHeader) {
+        list.push({
+          row: record.headerRow,
+          col: record.stockCol,
+          value: "Actual Stock Check"
+        });
+      }
+      list.push({
+        row: record.stockRow,
+        col: record.stockCol,
+        value: record.details["Actual Stock Check"]
+      });
+    });
+
+    for (const [sheetName, updates] of updatesBySheet.entries()) {
+      const path = sheetPaths.get(sheetName);
+      if (!path) {
+        throw new Error('Could not locate XML for worksheet "' + sheetName + '".');
+      }
+      const entry = zip.file(path);
+      if (!entry) {
+        throw new Error('Missing worksheet entry "' + path + '" in workbook.');
+      }
+      const xml = await entry.async("string");
+      const patched = patchWorksheetXml(xml, updates);
+      zip.file(path, patched);
+    }
+
+    return zip.generateAsync({
+      type: "arraybuffer",
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 }
+    });
+  }
+
+  function downloadArrayBuffer(buffer, fileName) {
+    const blob = new Blob([buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
   function formatClockTime(date) {
     return pad2(date.getHours()) + ":" + pad2(date.getMinutes()) + ":" + pad2(date.getSeconds());
   }
@@ -176,7 +437,9 @@
         return;
       }
       setStatus(fileStatus, "Saving directly to " + currentWorkbook.name + "…", false);
-      const buffer = XLSX.write(currentWorkbook, { bookType: "xlsx", type: "array" });
+      const buffer = canPreserveXlsxFormat()
+        ? await buildPreservedXlsxBuffer()
+        : XLSX.write(currentWorkbook, { bookType: "xlsx", type: "array" });
       const writable = await currentHandle.createWritable();
       await writable.write(buffer);
       await writable.close();
@@ -226,6 +489,7 @@
       const headerAddr = XLSX.utils.encode_cell({ r: record.headerRow, c: record.stockCol });
       sheet[headerAddr] = { t: "s", v: "Actual Stock Check" };
       record.stockHeaderMissing = false;
+      record.wroteStockHeader = true;
       if (record.headerRow < range.s.r) range.s.r = record.headerRow;
       if (record.headerRow > range.e.r) range.e.r = record.headerRow;
       if (record.stockCol < range.s.c) range.s.c = record.stockCol;
@@ -271,7 +535,7 @@
   }
 
   if (exportWorkbookButton) {
-    exportWorkbookButton.addEventListener("click", function () {
+    exportWorkbookButton.addEventListener("click", async function () {
       if (!workbook) {
         setStatus(fileStatus, "Load an Excel workbook before exporting.", true);
         return;
@@ -282,15 +546,26 @@
       }
       try {
         const fileName = buildExportFileName(workbook.name);
-        XLSX.writeFile(workbook, fileName);
         const count = modifiedRecords.size;
+        let preserved = false;
+        if (canPreserveXlsxFormat()) {
+          setStatus(fileStatus, "Exporting " + fileName + " with original formatting…", false);
+          const buffer = await buildPreservedXlsxBuffer();
+          downloadArrayBuffer(buffer, fileName);
+          preserved = true;
+        } else {
+          XLSX.writeFile(workbook, fileName);
+        }
         hasUnexportedChanges = false;
         clearDraft(workbook.name);
+        const formatNote = preserved
+          ? " (original formatting preserved)"
+          : (isPreservableWorkbookName(workbook.name) ? "" : " (legacy format re-saved)");
         setStatus(
           fileStatus,
           count > 0
-            ? "Exported " + fileName + " (" + count + " updated)."
-            : "Exported " + fileName + ".",
+            ? "Exported " + fileName + " (" + count + " updated)" + formatNote + "."
+            : "Exported " + fileName + formatNote + ".",
           false
         );
       } catch (error) {
@@ -415,6 +690,8 @@
       } else {
         stockValueElement.textContent = display;
       }
+      updateQuickViewCounts();
+      if (activeQuickView) renderQuickView();
     }
 
     function commit() {
@@ -471,6 +748,167 @@
       }
     };
     return editor;
+  }
+
+  function isStockEmpty(record) {
+    const raw = String(record.details["Actual Stock Check"] == null ? "" : record.details["Actual Stock Check"]).trim();
+    return !raw || raw === "—";
+  }
+
+  function getQuickViewRecords(mode) {
+    if (mode === "not-required") {
+      return records.filter(function (record) {
+        return record.category.key === "yarnnotrequired" || record.category.key === "newyarnrequired";
+      });
+    }
+    if (mode === "pending") {
+      return records.filter(function (record) {
+        return record.category.key === "yarnrequirednew" && isStockEmpty(record);
+      });
+    }
+    return [];
+  }
+
+  function updateQuickViewCounts() {
+    if (!quickViewSection) return;
+    const hasWorkbook = Boolean(workbook && records.length);
+    quickViewSection.hidden = !hasWorkbook;
+    if (!hasWorkbook) {
+      activeQuickView = null;
+      quickViewPanel.hidden = true;
+      qvNotRequiredCount.textContent = "0";
+      qvPendingCount.textContent = "0";
+      qvNotRequiredBtn.classList.remove("active");
+      qvPendingBtn.classList.remove("active");
+      qvNotRequiredBtn.setAttribute("aria-selected", "false");
+      qvPendingBtn.setAttribute("aria-selected", "false");
+      return;
+    }
+    qvNotRequiredCount.textContent = String(getQuickViewRecords("not-required").length);
+    qvPendingCount.textContent = String(getQuickViewRecords("pending").length);
+  }
+
+  function renderQuickView() {
+    if (!quickViewPanel || !activeQuickView) {
+      if (quickViewPanel) quickViewPanel.hidden = true;
+      return;
+    }
+
+    const items = getQuickViewRecords(activeQuickView);
+    const isNotRequired = activeQuickView === "not-required";
+
+    qvNotRequiredBtn.classList.toggle("active", isNotRequired);
+    qvPendingBtn.classList.toggle("active", !isNotRequired);
+    qvNotRequiredBtn.setAttribute("aria-selected", String(isNotRequired));
+    qvPendingBtn.setAttribute("aria-selected", String(!isNotRequired));
+
+    quickViewTitle.textContent = isNotRequired
+      ? "Yarn Not Required (" + items.length + ")"
+      : "Yarn Required – Stock Check Pending (" + items.length + ")";
+    quickViewSubtitle.textContent = isNotRequired
+      ? "All items from \"Yarn Not Required\" and \"New Yarn Required\"."
+      : "Items from \"Yarn Required New\" with empty or missing \"Actual Stock Check\".";
+
+    quickViewList.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "quick-view-empty";
+      empty.textContent = isNotRequired
+        ? "No items found in \"Yarn Not Required\" or \"New Yarn Required\"."
+        : "All items in \"Yarn Required New\" already have an Actual Stock Check value.";
+      quickViewList.appendChild(empty);
+      quickViewPanel.hidden = false;
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    items.forEach(function (record) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quick-view-item";
+
+      const top = document.createElement("div");
+      top.className = "quick-view-item-top";
+
+      const codeEl = document.createElement("span");
+      codeEl.className = "quick-view-code";
+      codeEl.textContent = record.code;
+
+      const sheetBadge = document.createElement("span");
+      let badgeClass = "quick-view-sheet--pending";
+      if (record.category.key === "yarnnotrequired") badgeClass = "quick-view-sheet--not-required";
+      else if (record.category.key === "newyarnrequired") badgeClass = "quick-view-sheet--new-required";
+      sheetBadge.className = "quick-view-sheet " + badgeClass;
+      sheetBadge.textContent = record.category.sheet;
+
+      top.append(codeEl, sheetBadge);
+
+      const meta = document.createElement("span");
+      meta.className = "quick-view-meta";
+      const parts = [];
+      if (record.details["Yarn name"] && record.details["Yarn name"] !== "—") {
+        parts.push(record.details["Yarn name"]);
+      }
+      if (record.details["Color"] && record.details["Color"] !== "—") {
+        parts.push(record.details["Color"]);
+      }
+      if (record.details["Kanban/Low Consumption"] && record.details["Kanban/Low Consumption"] !== "—") {
+        parts.push(record.details["Kanban/Low Consumption"]);
+      }
+      if (record.details["Yarn Needed"] && record.details["Yarn Needed"] !== "—") {
+        parts.push("Needed: " + record.details["Yarn Needed"]);
+      }
+      if (!isStockEmpty(record)) {
+        parts.push("Stock: " + record.details["Actual Stock Check"]);
+      }
+      meta.textContent = parts.length ? parts.join(" · ") : "Tap to view details";
+
+      btn.append(top, meta);
+      btn.addEventListener("click", function () {
+        codeInput.value = record.code;
+        lookup(record.code);
+        resultsPanel.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
+      fragment.appendChild(btn);
+    });
+
+    quickViewList.appendChild(fragment);
+    quickViewPanel.hidden = false;
+  }
+
+  function toggleQuickView(mode) {
+    if (activeQuickView === mode) {
+      activeQuickView = null;
+      qvNotRequiredBtn.classList.remove("active");
+      qvPendingBtn.classList.remove("active");
+      qvNotRequiredBtn.setAttribute("aria-selected", "false");
+      qvPendingBtn.setAttribute("aria-selected", "false");
+      quickViewPanel.hidden = true;
+      return;
+    }
+    activeQuickView = mode;
+    renderQuickView();
+  }
+
+  if (qvNotRequiredBtn) {
+    qvNotRequiredBtn.addEventListener("click", function () {
+      toggleQuickView("not-required");
+    });
+  }
+  if (qvPendingBtn) {
+    qvPendingBtn.addEventListener("click", function () {
+      toggleQuickView("pending");
+    });
+  }
+  if (quickViewClose) {
+    quickViewClose.addEventListener("click", function () {
+      activeQuickView = null;
+      qvNotRequiredBtn.classList.remove("active");
+      qvPendingBtn.classList.remove("active");
+      qvNotRequiredBtn.setAttribute("aria-selected", "false");
+      qvPendingBtn.setAttribute("aria-selected", "false");
+      quickViewPanel.hidden = true;
+    });
   }
 
   const categories = [
@@ -564,9 +1002,13 @@
 
     workbookOptions.hidden = foundCategories.length === 0;
     if (!foundCategories.length) {
+      updateQuickViewCounts();
       setStatus(fileStatus, 'This workbook does not contain the expected "Yarn Required New", "Yarn Not Required", or "New Yarn Required" worksheets.', true);
       return;
     }
+
+    updateQuickViewCounts();
+    if (activeQuickView) renderQuickView();
 
     workbookSummary.textContent = foundCategories.join(" · ") + " · " + rowsRead + " yarn codes";
     const modeNote = fileHandle ? " (auto-save enabled)" : " (use Export Excel to save)";
@@ -597,6 +1039,7 @@
     resultsPanel.hidden = true;
     try {
       const data = await file.arrayBuffer();
+      originalFileBuffer = isPreservableWorkbookName(file.name) ? data.slice(0) : null;
       workbook = XLSX.read(data, { type: "array", cellText: true });
       if (!workbook.SheetNames.length) {
         throw new Error("The workbook does not contain any worksheets.");
@@ -607,11 +1050,13 @@
       codeInput.focus();
     } catch (error) {
       workbook = null;
+      originalFileBuffer = null;
       fileHandle = null;
       records = [];
       modifiedRecords = new Set();
       hasUnexportedChanges = false;
       updateExportButton();
+      updateQuickViewCounts();
       workbookOptions.hidden = true;
       setStatus(fileStatus, "Could not read this Excel file. " + error.message, true);
     }
@@ -761,8 +1206,9 @@
   function updateGuide() {
     if (!cameraStream) return;
     const preview = cameraPreview.getBoundingClientRect();
-    const size = Math.floor(Math.min(preview.width, preview.height) * 0.8);
-    if (size <= 0) return;
+    const minSide = Math.min(preview.width, preview.height);
+    if (minSide <= 0) return;
+    const size = Math.min(Math.floor(minSide), Math.max(150, Math.floor(minSide * 0.56)));
     handwritingGuide.style.width = size + "px";
     handwritingGuide.style.height = size + "px";
   }
@@ -822,11 +1268,37 @@
   function handwritingLine(photo) {
     const canvas = document.createElement("canvas");
     canvas.width = photo.width;
-    canvas.height = Math.max(1, Math.round(photo.height * 0.35));
+    canvas.height = Math.max(1, Math.round(photo.height * 0.44));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not prepare the handwriting image.");
-    context.drawImage(photo, 0, Math.round(photo.height * 0.325), photo.width, canvas.height,
+    context.drawImage(photo, 0, Math.round(photo.height * 0.28), photo.width, canvas.height,
       0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  function rotateCanvas180(source) {
+    const canvas = document.createElement("canvas");
+    canvas.width = source.width;
+    canvas.height = source.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not rotate the captured image.");
+    context.translate(canvas.width, canvas.height);
+    context.rotate(Math.PI);
+    context.drawImage(source, 0, 0);
+    return canvas;
+  }
+
+  function prepareOcrCanvas(source, minWidth) {
+    const targetMin = minWidth || 900;
+    const scale = source.width < targetMin ? Math.min(3, targetMin / Math.max(1, source.width)) : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(source.width * scale));
+    canvas.height = Math.max(1, Math.round(source.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare the OCR image.");
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
 
@@ -866,11 +1338,65 @@
     photoUrl = null;
   }
 
+  function extractItemCodes(text) {
+    const itemCodes = [];
+    const pattern = /\b[il1]t[ae]m\s*[:;.,]?\s*([a-z0-9]+(?:[ \t]*[-–—][ \t]*[a-z0-9]+)*)/gi;
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+      const cleaned = match[1].replace(/[ \t]*[-–—][ \t]*/g, "-").trim();
+      if (cleaned && /[0-9]/.test(cleaned)) {
+        itemCodes.push(cleaned);
+      }
+    }
+    return itemCodes;
+  }
+
   function findDetectedCodes(text) {
-    const candidates = text.match(/[a-z0-9]+(?:[ \t]*[-–—][ \t]*[a-z0-9]+)*/gi) || [];
-    return candidates.map(function (candidate) {
+    const itemCodes = extractItemCodes(text);
+    const rawCandidates = text.match(/[a-z0-9]+(?:[ \t]*[-–—][ \t]*[a-z0-9]+)*/gi) || [];
+    const normalizedCandidates = rawCandidates.map(function (candidate) {
       return candidate.replace(/[ \t]*[-–—][ \t]*/g, "-");
     });
+    const yPrefixed = normalizedCandidates.filter(function (candidate) {
+      return /^y[a-z0-9-]*[0-9][a-z0-9-]*$/i.test(candidate);
+    });
+    return {
+      itemCodes: itemCodes,
+      yPrefixed: yPrefixed,
+      all: itemCodes.concat(yPrefixed, normalizedCandidates)
+    };
+  }
+
+  function pickPreferredUnmatchedCode(itemCodes, yPrefixedCodes, handwritingCandidates, allCandidates) {
+    function uniqueMap(list, filterFn) {
+      const map = new Map();
+      list.forEach(function (candidate) {
+        if (filterFn && !filterFn(candidate)) return;
+        const key = normalize(candidate);
+        if (!map.has(key)) map.set(key, candidate);
+      });
+      return map;
+    }
+
+    const itemY = uniqueMap(itemCodes, function (c) { return /^y/i.test(c); });
+    if (itemY.size === 1) return itemY.values().next().value;
+
+    const itemAny = uniqueMap(itemCodes);
+    if (itemAny.size === 1) return itemAny.values().next().value;
+
+    const yHyphen = uniqueMap(yPrefixedCodes, function (c) { return c.includes("-"); });
+    if (yHyphen.size === 1) return yHyphen.values().next().value;
+
+    const hwY = uniqueMap(handwritingCandidates, function (c) { return /^y/i.test(c); });
+    if (hwY.size === 1) return hwY.values().next().value;
+
+    const anyHyphen = uniqueMap(allCandidates, function (c) { return /[0-9]/.test(c) && c.includes("-"); });
+    if (anyHyphen.size === 1) return anyHyphen.values().next().value;
+
+    const hwAny = uniqueMap(handwritingCandidates);
+    if (hwAny.size === 1) return hwAny.values().next().value;
+
+    return "";
   }
 
   startCameraButton.addEventListener("click", async function () {
@@ -940,20 +1466,29 @@
       photoReader.classList.add("active");
       startCameraButton.textContent = "Retake photo";
       const candidates = [];
+      const itemCandidates = [];
+      const yPrefixedCandidates = [];
       const errors = [];
       const handwritingCandidates = [];
+      let usedReversedOrientation = false;
+
       function addText(text, joinCharacters) {
-        candidates.push.apply(candidates, findDetectedCodes(text));
+        const extracted = findDetectedCodes(text);
+        itemCandidates.push.apply(itemCandidates, extracted.itemCodes);
+        yPrefixedCandidates.push.apply(yPrefixedCandidates, extracted.yPrefixed);
+        candidates.push.apply(candidates, extracted.all);
         if (joinCharacters) {
           const joined = text.trim().replace(/\s+/g, "").replace(/[–—]/g, "-");
           if (/^[a-z0-9-]+$/i.test(joined) && /[0-9]/.test(joined)) {
             handwritingCandidates.push(joined);
             candidates.push(joined);
+            if (/^y/i.test(joined)) yPrefixedCandidates.push(joined);
           }
         }
       }
-      function workbookMatches() {
-        const detected = new Set(candidates.map(normalize));
+      function workbookMatches(sourceList) {
+        const list = sourceList || candidates;
+        const detected = new Set(list.map(normalize));
         const matches = new Map();
         records.forEach(function (record) {
           const key = normalize(record.code);
@@ -961,18 +1496,59 @@
         });
         return matches;
       }
+      function findPriorityMatches() {
+        const itemYMatches = workbookMatches(itemCandidates.filter(function (c) { return /^y/i.test(c); }));
+        if (itemYMatches.size === 1) return itemYMatches;
+        const itemMatches = workbookMatches(itemCandidates);
+        if (itemMatches.size === 1) return itemMatches;
+        const yMatches = workbookMatches(yPrefixedCandidates);
+        if (yMatches.size === 1) return yMatches;
+        return workbookMatches(candidates);
+      }
+
+      async function runPrintedOcr(sourceCanvas) {
+        if (!window.Tesseract) throw new Error("Printed text recognition did not load.");
+        if (!ocrWorker) {
+          ocrWorker = await Tesseract.createWorker("eng");
+        }
+        const ocrCanvas = prepareOcrCanvas(sourceCanvas, 900);
+        const result = await ocrWorker.recognize(ocrCanvas);
+        return result && result.data ? result.data.text || "" : "";
+      }
+
+      async function showCorrectedPhoto(sourceCanvas) {
+        const correctedBlob = await canvasToBlob(sourceCanvas);
+        if (photoUrl) URL.revokeObjectURL(photoUrl);
+        photoUrl = URL.createObjectURL(correctedBlob);
+        capturedPhoto.src = photoUrl;
+      }
 
       setStatus(cameraStatus, "Reading text from the photo…", false);
+      let rotatedPhoto = null;
+      let matches = new Map();
       try {
-        if (!window.Tesseract) throw new Error("Printed text recognition did not load.");
-        if (!ocrWorker) ocrWorker = await Tesseract.createWorker("eng");
-        const result = await ocrWorker.recognize(image);
-        addText(result.data.text, false);
+        // Fast path: normal orientation (0 deg)
+        const normalText = await runPrintedOcr(photo);
+        addText(normalText, false);
+        matches = findPriorityMatches();
+
+        // Reversed fallback: only try 180 deg when normal orientation yields no match
+        if (!matches.size) {
+          setStatus(cameraStatus, "Checking reversed label orientation…", false);
+          rotatedPhoto = rotateCanvas180(photo);
+          const reversedText = await runPrintedOcr(rotatedPhoto);
+          addText(reversedText, false);
+          const reversedMatches = findPriorityMatches();
+          if (reversedMatches.size) {
+            matches = reversedMatches;
+            usedReversedOrientation = true;
+            await showCorrectedPhoto(rotatedPhoto);
+          }
+        }
       } catch (error) {
         errors.push("Printed text recognition failed: " + (error && error.message ? error.message : String(error)));
       }
 
-      let matches = workbookMatches();
       if (!matches.size) {
         setStatus(cameraStatus, "Checking handwriting… The first use may download a model of about 64 MB and take several minutes.", false);
         try {
@@ -983,13 +1559,34 @@
           const line = handwritingLine(photo);
           const output = await handwritingReader(await canvasToBlob(line), { max_new_tokens: 64 });
           addText(output[0].generated_text, true);
-          matches = workbookMatches();
+          matches = findPriorityMatches();
           if (!matches.size) {
             setStatus(cameraStatus, "Checking handwriting with improved contrast…", false);
             enhanceContrast(line);
             const enhancedOutput = await handwritingReader(await canvasToBlob(line), { max_new_tokens: 64 });
             addText(enhancedOutput[0].generated_text, true);
-            matches = workbookMatches();
+            matches = findPriorityMatches();
+          }
+          if (!matches.size) {
+            setStatus(cameraStatus, "Checking reversed handwriting orientation…", false);
+            if (!rotatedPhoto) rotatedPhoto = rotateCanvas180(photo);
+            const reversedLine = handwritingLine(rotatedPhoto);
+            const revOutput = await handwritingReader(await canvasToBlob(reversedLine), { max_new_tokens: 64 });
+            addText(revOutput[0].generated_text, true);
+            matches = findPriorityMatches();
+            if (matches.size) {
+              usedReversedOrientation = true;
+              await showCorrectedPhoto(rotatedPhoto);
+            } else {
+              enhanceContrast(reversedLine);
+              const revEnhancedOutput = await handwritingReader(await canvasToBlob(reversedLine), { max_new_tokens: 64 });
+              addText(revEnhancedOutput[0].generated_text, true);
+              matches = findPriorityMatches();
+              if (matches.size) {
+                usedReversedOrientation = true;
+                await showCorrectedPhoto(rotatedPhoto);
+              }
+            }
           }
         } catch (error) {
           errors.push("Handwriting recognition failed: " + (error && error.message ? error.message : String(error)));
@@ -1001,17 +1598,9 @@
         return;
       }
 
-      const possibleCodes = new Map();
-      candidates.forEach(function (candidate) {
-        if (/[0-9]/.test(candidate) && candidate.includes("-")) {
-          possibleCodes.set(normalize(candidate), candidate);
-        }
-      });
-      handwritingCandidates.forEach(function (candidate) {
-        possibleCodes.set(normalize(candidate), candidate);
-      });
-      const code = matches.size === 1 ? matches.values().next().value :
-        (possibleCodes.size === 1 ? possibleCodes.values().next().value : "");
+      const code = matches.size === 1
+        ? matches.values().next().value
+        : pickPreferredUnmatchedCode(itemCandidates, yPrefixedCandidates, handwritingCandidates, candidates);
       if (!code) {
         setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "No unique yarn code was found. Move closer, improve lighting, and retake the photo, or enter the code manually.", true);
         return;
@@ -1020,7 +1609,8 @@
       codeInput.value = code;
       lookup(code);
       if (matches.size) {
-        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " " : "") + "Code detected. Check it against the label.", errors.length > 0);
+        const orientationNote = usedReversedOrientation ? " (reversed label auto-rotated)" : "";
+        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " " : "") + "Code detected" + orientationNote + ". Check it against the label.", errors.length > 0);
       } else {
         setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "Detected code not found in the workbook. Check the text and retake the photo or edit it manually.", true);
       }
