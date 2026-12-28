@@ -1216,17 +1216,22 @@
           codeTerm.textContent = "Yarn Code";
           const codeValue = document.createElement("dd");
           codeValue.textContent = searchedCode;
+          const mainCodeTerm = document.createElement("dt");
+          mainCodeTerm.textContent = "Main Yarn Code";
+          const mainCodeValue = document.createElement("dd");
+          mainCodeValue.textContent = window.YarnRackLayout.extractMainYarnCode(searchedCode) || "—";
           const rackTerm = document.createElement("dt");
           rackTerm.textContent = "Rack Number";
           const rackValue = document.createElement("dd");
-          rackValue.textContent = Array.from(new Set(fallbackLocations.map(function (loc) { return loc.rackName; }))).join(", ");
+          rackValue.textContent = Array.from(new Set(fallbackLocations.map(function (loc) { return loc.rackNumber || loc.rackName; }))).join(", ");
           const floorTerm = document.createElement("dt");
           floorTerm.textContent = "Floor";
           const floorValue = document.createElement("dd");
           floorValue.textContent = fallbackLocations.map(function (loc) {
-            return fallbackLocations.length > 1 ? loc.rackName + ": " + loc.floorName : loc.floorName;
+            const rLabel = loc.rackNumber || loc.rackName;
+            return fallbackLocations.length > 1 ? rLabel + ": " + loc.floorName : loc.floorName;
           }).join(" · ");
-          details.append(codeTerm, codeValue, rackTerm, rackValue, floorTerm, floorValue);
+          details.append(codeTerm, codeValue, mainCodeTerm, mainCodeValue, rackTerm, rackValue, floorTerm, floorValue);
           const showRackBtn = document.createElement("button");
           showRackBtn.type = "button";
           showRackBtn.className = "button button-secondary show-rack-btn";
@@ -1274,6 +1279,13 @@
       const rackLocations = window.YarnRackLayout
         ? window.YarnRackLayout.findLocations(record.code)
         : [];
+      const mainCodeValue = window.YarnRackLayout
+        ? window.YarnRackLayout.extractMainYarnCode(record.code)
+        : "";
+      const mainCodeTerm = document.createElement("dt");
+      mainCodeTerm.textContent = "Main Yarn Code";
+      const mainCodeDd = document.createElement("dd");
+      mainCodeDd.textContent = mainCodeValue || "—";
       const rackTerm = document.createElement("dt");
       rackTerm.textContent = "Rack Number";
       const rackValue = document.createElement("dd");
@@ -1281,16 +1293,17 @@
       floorTerm.textContent = "Floor";
       const floorValue = document.createElement("dd");
       if (rackLocations.length) {
-        rackValue.textContent = Array.from(new Set(rackLocations.map(function (loc) { return loc.rackName; }))).join(", ");
+        rackValue.textContent = Array.from(new Set(rackLocations.map(function (loc) { return loc.rackNumber || loc.rackName; }))).join(", ");
         floorValue.textContent = rackLocations.map(function (loc) {
-          return rackLocations.length > 1 ? loc.rackName + ": " + loc.floorName : loc.floorName;
+          const rLabel = loc.rackNumber || loc.rackName;
+          return rackLocations.length > 1 ? rLabel + ": " + loc.floorName : loc.floorName;
         }).join(" · ");
       } else {
         rackValue.textContent = "Rack Not Assigned";
         rackValue.className = "rack-not-assigned";
         floorValue.textContent = "—";
       }
-      details.append(rackTerm, rackValue, floorTerm, floorValue);
+      details.append(mainCodeTerm, mainCodeDd, rackTerm, rackValue, floorTerm, floorValue);
       let stockValueElement = null;
       displayFields.forEach(function (field) {
         const term = document.createElement("dt");

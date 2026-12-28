@@ -133,47 +133,87 @@
     </section>
     </div>
 
-    <section id="rack-layout-view" class="rack-layout-view" aria-labelledby="rack-view-heading" hidden>
-      <div class="rack-view-header">
-        <div class="rack-view-title-group">
-          <button id="rack-back-btn" class="button button-secondary rack-back-btn" type="button">← Back</button>
+    <section id="rack-layout-view" class="wms-view" aria-labelledby="rack-view-heading" hidden>
+      <header class="wms-header">
+        <div class="wms-header-left">
+          <button id="rack-back-btn" class="button wms-back-btn" type="button">← Back</button>
           <div>
-            <p class="eyebrow">LC RACK LAYOUT</p>
-            <h2 id="rack-view-heading">Low Consumption Warehouse</h2>
+            <h2 id="rack-view-heading">LOW CONSUMPTION WAREHOUSE</h2>
+            <p class="wms-subtitle">Building LC · Yarn Storage Zone · <span id="wms-updated-at">Last updated: —</span></p>
           </div>
         </div>
-        <form id="rack-search-form" class="rack-search-form">
-          <label class="visually-hidden" for="rack-search-input">Search yarn code in rack layout</label>
-          <input id="rack-search-input" type="search" placeholder="Find yarn code…" autocomplete="off">
-          <button class="button button-primary rack-search-btn" type="submit">Find</button>
-        </form>
-      </div>
-
-      <div class="rack-toolbar" role="toolbar" aria-label="Rack layout actions">
-        <button id="rack-add-btn" class="button button-primary rack-tool-btn" type="button">+ Add Rack</button>
-        <button id="rack-edit-btn" class="button button-secondary rack-tool-btn" type="button" disabled>Edit</button>
-        <button id="rack-duplicate-btn" class="button button-secondary rack-tool-btn" type="button" disabled>Duplicate</button>
-        <button id="rack-copy-btn" class="button button-secondary rack-tool-btn" type="button" disabled>Copy</button>
-        <button id="rack-paste-btn" class="button button-secondary rack-tool-btn" type="button" disabled>Paste</button>
-        <button id="rack-delete-btn" class="button rack-tool-btn rack-tool-btn--danger" type="button" disabled>Delete</button>
-        <button id="rack-save-btn" class="button button-secondary rack-tool-btn" type="button">Save</button>
-        <button id="rack-reset-btn" class="button rack-tool-btn rack-tool-btn--reset" type="button">Reset Layout</button>
-      </div>
-
-      <div id="rack-highlight-banner" class="rack-highlight-banner" hidden>
-        <span id="rack-highlight-text"></span>
-        <button id="rack-highlight-clear" class="rack-highlight-clear" type="button">Clear highlight</button>
-      </div>
-
-      <p id="rack-status" class="inline-status rack-status" role="status">Drag a rack header to reposition, or drag the bottom-right corner to resize. Changes are saved on this device.</p>
-
-      <div class="rack-workspace">
-        <div id="rack-canvas-scroll" class="rack-canvas-scroll">
-          <div id="rack-canvas" class="rack-canvas" aria-label="Interactive warehouse rack layout"></div>
+        <div class="wms-header-right">
+          <form id="rack-search-form" class="wms-search-form">
+            <label class="visually-hidden" for="rack-search-input">Search yarn code, rack, or floor</label>
+            <input id="rack-search-input" type="search" placeholder="Search yarn code, rack, or floor…" autocomplete="off">
+            <button class="button wms-btn-primary wms-search-btn" type="submit">Locate</button>
+          </form>
+          <div class="wms-mode-switch" role="group" aria-label="Operating mode">
+            <button id="wms-mode-view" class="wms-mode-btn is-active" type="button" aria-pressed="true">View</button>
+            <button id="wms-mode-edit" class="wms-mode-btn" type="button" aria-pressed="false">Edit Layout</button>
+          </div>
         </div>
-        <aside id="rack-inspector" class="rack-inspector" aria-label="Selected rack details">
+      </header>
+
+      <div class="wms-summary-grid" aria-label="Warehouse summary">
+        <button id="wms-card-racks" class="wms-summary-card is-active" type="button">
+          <span class="wms-card-label">Total Racks</span>
+          <strong id="wms-stat-racks" class="wms-card-value">0</strong>
+        </button>
+        <button id="wms-card-floors" class="wms-summary-card" type="button">
+          <span class="wms-card-label">Total Storage Floors</span>
+          <strong id="wms-stat-floors" class="wms-card-value">0</strong>
+        </button>
+        <button id="wms-card-occupied" class="wms-summary-card wms-card--blue" type="button">
+          <span class="wms-card-label">Occupied Locations</span>
+          <strong id="wms-stat-occupied" class="wms-card-value">0</strong>
+        </button>
+        <button id="wms-card-available" class="wms-summary-card wms-card--green" type="button">
+          <span class="wms-card-label">Available Locations</span>
+          <strong id="wms-stat-available" class="wms-card-value">0</strong>
+        </button>
+      </div>
+
+      <div id="wms-search-result" class="wms-search-result" hidden></div>
+
+      <div id="wms-edit-toolbar" class="wms-edit-toolbar" role="toolbar" aria-label="Edit layout actions" hidden>
+        <button id="rack-add-btn" class="button wms-btn-primary wms-tool-btn" type="button">+ Add Rack</button>
+        <button id="rack-duplicate-btn" class="button wms-tool-btn" type="button" disabled>Duplicate</button>
+        <button id="rack-delete-btn" class="button wms-tool-btn wms-tool-btn--danger" type="button" disabled>Delete</button>
+        <span class="wms-toolbar-sep" aria-hidden="true"></span>
+        <button id="wms-undo-btn" class="button wms-tool-btn" type="button" disabled>Undo</button>
+        <button id="wms-redo-btn" class="button wms-tool-btn" type="button" disabled>Redo</button>
+        <div class="wms-edit-toolbar-right">
+          <button id="wms-cancel-btn" class="button wms-tool-btn" type="button">Cancel Changes</button>
+          <button id="rack-save-btn" class="button wms-btn-save wms-tool-btn" type="button" disabled>Save Changes</button>
+        </div>
+      </div>
+
+      <div class="wms-map-bar">
+        <div class="wms-legend" aria-label="Status legend">
+          <span class="wms-legend-item"><i class="dot dot--occupied"></i>Occupied</span>
+          <span class="wms-legend-item"><i class="dot dot--available"></i>Available</span>
+          <span class="wms-legend-item"><i class="dot dot--selected"></i>Selected</span>
+          <span class="wms-legend-item"><i class="dot dot--attention"></i>Attention</span>
+        </div>
+        <div class="wms-zoom-controls" aria-label="Map navigation controls">
+          <button id="wms-zoom-out" class="wms-zoom-btn" type="button" title="Zoom out">−</button>
+          <span id="wms-zoom-level" class="wms-zoom-level">100%</span>
+          <button id="wms-zoom-in" class="wms-zoom-btn" type="button" title="Zoom in">+</button>
+          <button id="wms-fit-btn" class="wms-zoom-btn wms-zoom-btn--text" type="button">Fit to Screen</button>
+          <button id="wms-reset-view" class="wms-zoom-btn wms-zoom-btn--text" type="button">Reset View</button>
+        </div>
+      </div>
+
+      <p id="rack-status" class="wms-status" role="status">View Mode active — click any rack or floor to inspect details, or switch to Edit Layout to make changes.</p>
+
+      <div class="wms-workspace">
+        <div id="wms-map-viewport" class="wms-map-viewport">
+          <div id="rack-canvas" class="wms-canvas" aria-label="Interactive warehouse floor plan"></div>
+        </div>
+        <aside id="rack-inspector" class="wms-inspector" aria-label="Rack and floor information panel">
           <h3>Rack &amp; Floor Details</h3>
-          <div id="rack-inspector-body" class="rack-inspector-body"></div>
+          <div id="rack-inspector-body" class="wms-inspector-body"></div>
         </aside>
       </div>
     </section>

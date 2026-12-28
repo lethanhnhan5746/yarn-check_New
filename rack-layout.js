@@ -1,11 +1,14 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "yarn-check-lc-rack-layout:v1";
-  const CANVAS_WIDTH = 1140;
-  const CANVAS_HEIGHT = 720;
-  const MIN_RACK_WIDTH = 220;
-  const MIN_RACK_HEIGHT = 120;
+  const STORAGE_KEY = "yarn-check-lc-rack-layout:v2";
+  const LEGACY_STORAGE_KEY = "yarn-check-lc-rack-layout:v1";
+  const CANVAS_WIDTH = 1120;
+  const CANVAS_HEIGHT = 640;
+  const MIN_RACK_WIDTH = 280;
+  const MIN_RACK_HEIGHT = 180;
+  const MIN_ZOOM = 0.45;
+  const MAX_ZOOM = 2.0;
 
   function createId(prefix) {
     return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
@@ -15,62 +18,169 @@
     return JSON.parse(JSON.stringify(value));
   }
 
-  function createDefaultFloors() {
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function formatTimestamp(isoString) {
+    if (!isoString) return "Not saved yet";
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return "Not saved yet";
+    return (
+      d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    );
+  }
+
+  function createDefaultFloors(preset) {
+    if (preset === "rack-1") {
+      return [
+        { id: createId("fl"), number: "F3", name: "3rd Floor", codes: ["Y0120020"], attention: false },
+        { id: createId("fl"), number: "F2", name: "2nd Floor", codes: ["Y0120010"], attention: false },
+        { id: createId("fl"), number: "F1", name: "1st Floor", codes: ["Y0120004"], attention: false }
+      ];
+    }
+    if (preset === "rack-2") {
+      return [
+        { id: createId("fl"), number: "F3", name: "3rd Floor", codes: [], attention: false },
+        { id: createId("fl"), number: "F2", name: "2nd Floor", codes: ["Y010246"], attention: false },
+        { id: createId("fl"), number: "F1", name: "1st Floor", codes: ["Y040726"], attention: false }
+      ];
+    }
+    if (preset === "rack-3") {
+      return [
+        { id: createId("fl"), number: "F3", name: "3rd Floor", codes: ["Y010253"], attention: false },
+        { id: createId("fl"), number: "F2", name: "2nd Floor", codes: ["Y020004"], attention: false },
+        { id: createId("fl"), number: "F1", name: "1st Floor", codes: [], attention: false }
+      ];
+    }
     return [
-      { id: createId("floor"), name: "3rd Floor", codes: ["Y010208", "Y010253"] },
-      { id: createId("floor"), name: "2nd Floor", codes: ["Y020004", "Y010246"] },
-      { id: createId("floor"), name: "1st Floor", codes: ["Y030352", "Y040726"] }
+      { id: createId("fl"), number: "F3", name: "3rd Floor", codes: ["Y010208"], attention: false },
+      { id: createId("fl"), number: "F2", name: "2nd Floor", codes: [], attention: false },
+      { id: createId("fl"), number: "F1", name: "1st Floor", codes: ["Y030352"], attention: false }
     ];
   }
 
   function createDefaultLayout() {
     return {
-      version: 1,
-      title: "Low Consumption Warehouse",
+      version: 2,
+      title: "LOW CONSUMPTION WAREHOUSE",
+      location: "Building LC · Yarn Storage Zone",
+      updatedAt: new Date().toISOString(),
       racks: [
         {
-          id: "rack-4",
-          name: "Rack 4",
-          description: "",
-          x: 24,
-          y: 78,
-          width: 492,
-          height: 248,
-          floors: createDefaultFloors()
+          id: "rack-04",
+          number: "RACK 04",
+          name: "North-West Rack",
+          description: "Standard low-consumption yarn",
+          x: 40,
+          y: 44,
+          width: 480,
+          height: 236,
+          floors: createDefaultFloors("rack-4")
         },
         {
-          id: "rack-3",
-          name: "Rack 3",
-          description: "",
-          x: 618,
-          y: 78,
-          width: 492,
-          height: 248,
-          floors: createDefaultFloors()
+          id: "rack-03",
+          number: "RACK 03",
+          name: "North-East Rack",
+          description: "Standard low-consumption yarn",
+          x: 600,
+          y: 44,
+          width: 480,
+          height: 236,
+          floors: createDefaultFloors("rack-3")
         },
         {
-          id: "rack-1",
-          name: "Rack 1",
-          description: "",
-          x: 24,
-          y: 386,
-          width: 492,
-          height: 248,
-          floors: createDefaultFloors()
+          id: "rack-01",
+          number: "RACK 01",
+          name: "South-West Rack",
+          description: "Near main entrance",
+          x: 40,
+          y: 326,
+          width: 480,
+          height: 236,
+          floors: createDefaultFloors("rack-1")
         },
         {
-          id: "rack-2",
-          name: "Rack 2",
-          description: "",
-          x: 618,
-          y: 386,
-          width: 492,
-          height: 248,
-          floors: createDefaultFloors()
+          id: "rack-02",
+          number: "RACK 02",
+          name: "South-East Rack",
+          description: "Near main entrance",
+          x: 600,
+          y: 326,
+          width: 480,
+          height: 236,
+          floors: createDefaultFloors("rack-2")
         }
       ],
-      entrance: { x: 492, y: 638, label: "Entrance" }
+      entrance: { x: 492, y: 582, label: "MAIN ENTRANCE" }
     };
+  }
+
+  function migrateV1(parsed) {
+    return {
+      version: 2,
+      title: "LOW CONSUMPTION WAREHOUSE",
+      location: "Building LC · Yarn Storage Zone",
+      updatedAt: new Date().toISOString(),
+      racks: (parsed.racks || []).map(function (rack, idx) {
+        const rawName = String(rack.name || ("Rack " + (idx + 1)));
+        const numMatch = rawName.match(/(\d+)/);
+        const rackNum = numMatch ? "RACK " + pad2(parseInt(numMatch[1], 10)) : "RACK " + pad2(idx + 1);
+        return {
+          id: rack.id || createId("rack"),
+          number: rack.number || rackNum,
+          name: rack.name || rackNum,
+          description: rack.description || "",
+          x: Number.isFinite(rack.x) ? rack.x : 40 + (idx % 2) * 560,
+          y: Number.isFinite(rack.y) ? rack.y : 44 + Math.floor(idx / 2) * 282,
+          width: Math.max(MIN_RACK_WIDTH, Number.isFinite(rack.width) ? rack.width : 480),
+          height: Math.max(MIN_RACK_HEIGHT, Number.isFinite(rack.height) ? rack.height : 236),
+          floors: (rack.floors || []).map(function (floor, fIdx) {
+            return {
+              id: floor.id || createId("fl"),
+              number: floor.number || ("F" + Math.max(1, (rack.floors.length - fIdx))),
+              name: floor.name || ((fIdx + 1) + " Floor"),
+              codes: Array.isArray(floor.codes) ? floor.codes.slice() : [],
+              attention: Boolean(floor.attention)
+            };
+          })
+        };
+      }),
+      entrance: { x: 492, y: 582, label: "MAIN ENTRANCE" }
+    };
+  }
+
+  function loadStoredLayout() {
+    try {
+      const rawV2 = localStorage.getItem(STORAGE_KEY);
+      if (rawV2) {
+        const parsed = JSON.parse(rawV2);
+        if (parsed && Array.isArray(parsed.racks)) return parsed;
+      }
+      const rawV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (rawV1) {
+        const parsedV1 = JSON.parse(rawV1);
+        if (parsedV1 && Array.isArray(parsedV1.racks)) {
+          const migrated = migrateV1(parsedV1);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+          return migrated;
+        }
+      }
+      return createDefaultLayout();
+    } catch (error) {
+      return createDefaultLayout();
+    }
+  }
+
+  function persistLayout(data) {
+    try {
+      data.updatedAt = new Date().toISOString();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      return true;
+    } catch (error) {
+      return false;
+    }
   }
 
   function extractMainYarnCode(code) {
@@ -79,64 +189,103 @@
     return clean.split("-")[0].trim().toUpperCase();
   }
 
-  function normalizeCode(code) {
-    return extractMainYarnCode(code);
+  function normalizeText(value) {
+    return String(value == null ? "" : value).trim().toUpperCase().replace(/\s+/g, " ");
   }
 
-  function loadStoredLayout() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return createDefaultLayout();
-      const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.racks)) return createDefaultLayout();
-      return parsed;
-    } catch (error) {
-      return createDefaultLayout();
+  function ensureUniqueRackId(racks, candidateId) {
+    const used = new Set(racks.map(function (r) { return r.id; }));
+    let id = candidateId || createId("rack");
+    while (used.has(id)) {
+      id = createId("rack");
     }
+    return id;
   }
 
-  function persistLayout(data) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      return true;
-    } catch (error) {
-      return false;
-    }
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
-  let layout = loadStoredLayout();
-  let clipboardRack = null;
+  let savedLayout = loadStoredLayout();
+  let workingLayout = cloneData(savedLayout);
+  let editMode = false;
+  let hasUnsavedChanges = false;
+  let historyPast = [];
+  let historyFuture = [];
+  let loadedUpdatedAt = savedLayout.updatedAt || null;
+
   let selectedRackId = null;
   let selectedFloorId = null;
-  let highlightState = null; // { code: string, mainCode: string, matches: [...] }
-  let activeDrag = null;
-  let hasUnsavedIndicator = false;
+  let activeFilter = null;
+  let highlightState = null;
+  let floorCodeFilter = "";
+
+  let zoom = 1;
+  let panX = 0;
+  let panY = 0;
+  let activeInteraction = null;
+
+  let codeIndex = new Map();
   let dom = null;
 
-  function findRackById(rackId) {
-    return layout.racks.find(function (rack) { return rack.id === rackId; }) || null;
+  function activeLayout() {
+    return editMode ? workingLayout : savedLayout;
   }
 
-  function findFloorById(rack, floorId) {
-    if (!rack) return null;
-    return rack.floors.find(function (floor) { return floor.id === floorId; }) || null;
-  }
-
-  function findLocations(code) {
-    const mainCode = extractMainYarnCode(code);
-    if (!mainCode) return [];
-    const results = [];
-    layout.racks.forEach(function (rack) {
+  function rebuildCodeIndex() {
+    const index = new Map();
+    (savedLayout.racks || []).forEach(function (rack) {
       (rack.floors || []).forEach(function (floor) {
         (floor.codes || []).forEach(function (assigned) {
-          if (normalizeCode(assigned) === mainCode) {
+          const mainCode = extractMainYarnCode(assigned);
+          if (!mainCode) return;
+          if (!index.has(mainCode)) index.set(mainCode, []);
+          index.get(mainCode).push({
+            rackId: rack.id,
+            rackNumber: rack.number || rack.name,
+            rackName: rack.name || rack.number,
+            floorId: floor.id,
+            floorNumber: floor.number || "",
+            floorName: floor.name || "",
+            assignedCode: assigned,
+            mainCode: mainCode,
+            occupied: true,
+            attention: Boolean(floor.attention)
+          });
+        });
+      });
+    });
+    codeIndex = index;
+  }
+
+  rebuildCodeIndex();
+
+  function findLocations(code, useWorkingLayout) {
+    const mainCode = extractMainYarnCode(code);
+    if (!mainCode) return [];
+    if (!useWorkingLayout) {
+      return codeIndex.has(mainCode) ? codeIndex.get(mainCode).slice() : [];
+    }
+    const results = [];
+    (activeLayout().racks || []).forEach(function (rack) {
+      (rack.floors || []).forEach(function (floor) {
+        (floor.codes || []).forEach(function (assigned) {
+          if (extractMainYarnCode(assigned) === mainCode) {
             results.push({
               rackId: rack.id,
-              rackName: rack.name,
+              rackNumber: rack.number || rack.name,
+              rackName: rack.name || rack.number,
               floorId: floor.id,
-              floorName: floor.name,
+              floorNumber: floor.number || "",
+              floorName: floor.name || "",
               assignedCode: assigned,
-              mainCode: mainCode
+              mainCode: mainCode,
+              occupied: true,
+              attention: Boolean(floor.attention)
             });
           }
         });
@@ -145,160 +294,199 @@
     return results;
   }
 
-  function setStatus(message, isError) {
+  function findRackById(rackId) {
+    return (activeLayout().racks || []).find(function (r) { return r.id === rackId; }) || null;
+  }
+
+  function findFloorById(rack, floorId) {
+    if (!rack) return null;
+    return (rack.floors || []).find(function (f) { return f.id === floorId; }) || null;
+  }
+
+  function getStats() {
+    const racks = activeLayout().racks || [];
+    let totalFloors = 0;
+    let occupiedFloors = 0;
+    let availableFloors = 0;
+    racks.forEach(function (rack) {
+      (rack.floors || []).forEach(function (floor) {
+        totalFloors += 1;
+        if (Array.isArray(floor.codes) && floor.codes.length > 0) occupiedFloors += 1;
+        else availableFloors += 1;
+      });
+    });
+    return {
+      totalRacks: racks.length,
+      totalFloors: totalFloors,
+      occupiedFloors: occupiedFloors,
+      availableFloors: availableFloors
+    };
+  }
+
+  function pushUndoSnapshot() {
+    historyPast.push(cloneData(workingLayout));
+    if (historyPast.length > 40) historyPast.shift();
+    historyFuture = [];
+    hasUnsavedChanges = true;
+    updateToolbarState();
+  }
+
+  function setStatus(message, tone) {
     if (!dom || !dom.statusEl) return;
     dom.statusEl.textContent = message;
-    dom.statusEl.classList.toggle("rack-status--error", Boolean(isError));
+    dom.statusEl.classList.remove("wms-status--error", "wms-status--success", "wms-status--warn");
+    if (tone === "error") dom.statusEl.classList.add("wms-status--error");
+    else if (tone === "success") dom.statusEl.classList.add("wms-status--success");
+    else if (tone === "warn") dom.statusEl.classList.add("wms-status--warn");
   }
 
-  function markChanged(autoPersist, message) {
-    hasUnsavedIndicator = !autoPersist;
-    if (autoPersist) {
-      persistLayout(layout);
-    }
-    if (dom && dom.saveBtn) {
-      dom.saveBtn.classList.toggle("has-changes", hasUnsavedIndicator);
-    }
-    if (message) setStatus(message, false);
-  }
+  function updateSummaryCards() {
+    if (!dom) return;
+    const stats = getStats();
+    dom.statRacks.textContent = String(stats.totalRacks);
+    dom.statFloors.textContent = String(stats.totalFloors);
+    dom.statOccupied.textContent = String(stats.occupiedFloors);
+    dom.statAvailable.textContent = String(stats.availableFloors);
+    dom.updatedAtEl.textContent = "Last updated: " + formatTimestamp(savedLayout.updatedAt);
 
-  function getNextRackNumber() {
-    let maxNum = 0;
-    layout.racks.forEach(function (rack) {
-      const m = String(rack.name || "").match(/rack\s*(\d+)/i);
-      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
-    });
-    return maxNum + 1;
-  }
-
-  function clearHighlight() {
-    if (!highlightState) return;
-    highlightState = null;
-    renderCanvas();
-    updateHighlightBanner();
-  }
-
-  function updateHighlightBanner() {
-    if (!dom || !dom.highlightBanner) return;
-    if (!highlightState) {
-      dom.highlightBanner.hidden = true;
-      dom.highlightText.textContent = "";
-      return;
-    }
-    if (!highlightState.matches.length) {
-      dom.highlightText.textContent = 'Yarn code "' + highlightState.mainCode + '" is not assigned to any rack.';
-    } else {
-      const summary = highlightState.matches.map(function (m) {
-        return m.rackName + " · " + m.floorName;
-      }).join(" | ");
-      dom.highlightText.textContent = "Showing " + highlightState.code + " → " + summary;
-    }
-    dom.highlightBanner.hidden = false;
+    dom.cardRacks.classList.toggle("is-active", activeFilter === null);
+    dom.cardOccupied.classList.toggle("is-active", activeFilter === "occupied");
+    dom.cardAvailable.classList.toggle("is-active", activeFilter === "available");
   }
 
   function updateToolbarState() {
     if (!dom) return;
-    const hasSelected = Boolean(findRackById(selectedRackId));
-    dom.editBtn.disabled = !hasSelected;
-    dom.duplicateBtn.disabled = !hasSelected;
-    dom.copyBtn.disabled = !hasSelected;
-    dom.deleteBtn.disabled = !hasSelected;
-    dom.pasteBtn.disabled = !clipboardRack;
+    dom.layoutView.classList.toggle("is-edit-mode", editMode);
+    dom.modeViewBtn.classList.toggle("is-active", !editMode);
+    dom.modeEditBtn.classList.toggle("is-active", editMode);
+    dom.modeViewBtn.setAttribute("aria-pressed", String(!editMode));
+    dom.modeEditBtn.setAttribute("aria-pressed", String(editMode));
+    dom.editToolbar.hidden = !editMode;
+
+    const hasRack = Boolean(findRackById(selectedRackId));
+    dom.duplicateBtn.disabled = !hasRack;
+    dom.deleteBtn.disabled = !hasRack;
+    dom.undoBtn.disabled = historyPast.length === 0;
+    dom.redoBtn.disabled = historyFuture.length === 0;
+    dom.saveBtn.disabled = !hasUnsavedChanges;
+    dom.saveBtn.classList.toggle("is-dirty", hasUnsavedChanges);
+    dom.zoomLevelEl.textContent = Math.round(zoom * 100) + "%";
   }
 
-  function openView() {
-    if (!dom) return;
-    dom.mainView.hidden = true;
-    dom.layoutView.hidden = false;
-    dom.appShell.classList.add("app--wide");
-    dom.openNavBtn.setAttribute("aria-pressed", "true");
-    renderAll();
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }
-
-  function closeView() {
-    if (!dom) return;
-    dom.layoutView.hidden = true;
-    dom.mainView.hidden = false;
-    dom.appShell.classList.remove("app--wide");
-    dom.openNavBtn.setAttribute("aria-pressed", "false");
-    window.scrollTo({ top: 0, behavior: "auto" });
+  function applyTransform() {
+    if (!dom || !dom.canvas) return;
+    dom.canvas.style.transform = "translate(" + panX + "px, " + panY + "px) scale(" + zoom + ")";
+    if (dom.zoomLevelEl) dom.zoomLevelEl.textContent = Math.round(zoom * 100) + "%";
   }
 
   function getCanvasBounds() {
     let maxX = CANVAS_WIDTH;
     let maxY = CANVAS_HEIGHT;
-    layout.racks.forEach(function (rack) {
-      maxX = Math.max(maxX, rack.x + rack.width + 40);
-      maxY = Math.max(maxY, rack.y + rack.height + 40);
+    (activeLayout().racks || []).forEach(function (rack) {
+      maxX = Math.max(maxX, (rack.x || 0) + (rack.width || MIN_RACK_WIDTH) + 48);
+      maxY = Math.max(maxY, (rack.y || 0) + (rack.height || MIN_RACK_HEIGHT) + 64);
     });
     return { width: maxX, height: maxY };
   }
 
-  function isMatchRack(rackId) {
+  function fitToScreen() {
+    if (!dom || !dom.mapViewport) return;
+    const vw = dom.mapViewport.clientWidth;
+    const vh = dom.mapViewport.clientHeight;
+    if (!vw || !vh) return;
+    const bounds = getCanvasBounds();
+    const scaleX = (vw - 24) / bounds.width;
+    const scaleY = (vh - 24) / bounds.height;
+    zoom = Math.max(MIN_ZOOM, Math.min(1.15, Math.min(scaleX, scaleY)));
+    panX = Math.round((vw - bounds.width * zoom) / 2);
+    panY = Math.round((vh - bounds.height * zoom) / 2);
+    applyTransform();
+  }
+
+  function resetView() {
+    zoom = 1;
+    panX = 12;
+    panY = 12;
+    applyTransform();
+  }
+
+  function centerOnRack(rackId, targetZoom) {
+    if (!dom || !dom.mapViewport) return;
+    const rack = findRackById(rackId);
+    if (!rack) return;
+    const vw = dom.mapViewport.clientWidth;
+    const vh = dom.mapViewport.clientHeight;
+    if (!vw || !vh) return;
+    zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom || Math.max(zoom, 1.0)));
+    panX = Math.round(vw / 2 - (rack.x + rack.width / 2) * zoom);
+    panY = Math.round(vh / 2 - (rack.y + rack.height / 2) * zoom);
+    applyTransform();
+  }
+
+  function isHighlightedRack(rackId) {
     return Boolean(highlightState && highlightState.matches.some(function (m) { return m.rackId === rackId; }));
   }
 
-  function isMatchFloor(rackId, floorId) {
+  function isHighlightedFloor(rackId, floorId) {
     return Boolean(
       highlightState &&
       highlightState.matches.some(function (m) { return m.rackId === rackId && m.floorId === floorId; })
     );
   }
 
-  function isMatchCode(rackId, floorId, code) {
+  function isHighlightedCode(rackId, floorId, code) {
     return Boolean(
       highlightState &&
       highlightState.mainCode &&
-      isMatchFloor(rackId, floorId) &&
-      normalizeCode(code) === highlightState.mainCode
+      isHighlightedFloor(rackId, floorId) &&
+      extractMainYarnCode(code) === highlightState.mainCode
     );
   }
 
-  function startPointerInteraction(event, rack, mode) {
+  function floorMatchesFilter(floor) {
+    if (!activeFilter) return true;
+    const occupied = Array.isArray(floor.codes) && floor.codes.length > 0;
+    if (activeFilter === "occupied") return occupied;
+    if (activeFilter === "available") return !occupied;
+    return true;
+  }
+
+  function startRackInteraction(event, rack, mode) {
+    if (!editMode) return;
     if (event.button !== 0 && event.pointerType === "mouse") return;
     event.stopPropagation();
+    event.preventDefault();
+
     const startX = event.clientX;
     const startY = event.clientY;
-    const initialX = rack.x;
-    const initialY = rack.y;
-    const initialW = rack.width;
-    const initialH = rack.height;
-    const rackEl = event.currentTarget.closest(".rack-box");
-    activeDrag = {
-      mode: mode,
-      rackId: rack.id,
-      pointerId: event.pointerId
-    };
+    const initX = rack.x;
+    const initY = rack.y;
+    const initW = rack.width;
+    const initH = rack.height;
+    const rackEl = event.currentTarget.closest(".wms-rack");
+    let snapshotTaken = false;
 
-    if (selectedRackId !== rack.id) {
-      selectedRackId = rack.id;
-      selectedFloorId = null;
-      if (highlightState && !isMatchRack(rack.id)) {
-        highlightState = null;
-        updateHighlightBanner();
+    selectedRackId = rack.id;
+    activeInteraction = { pointerId: event.pointerId, mode: mode };
+
+    function onMove(ev) {
+      if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
+      const dx = Math.round((ev.clientX - startX) / zoom);
+      const dy = Math.round((ev.clientY - startY) / zoom);
+      if (!snapshotTaken && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+        pushUndoSnapshot();
+        snapshotTaken = true;
       }
-      updateToolbarState();
-      renderInspector();
-      document.querySelectorAll(".rack-box").forEach(function (el) {
-        el.classList.toggle("is-selected", el.dataset.rackId === rack.id);
-      });
-    }
-
-    function onMove(moveEvent) {
-      if (!activeDrag || moveEvent.pointerId !== activeDrag.pointerId) return;
-      const dx = Math.round(moveEvent.clientX - startX);
-      const dy = Math.round(moveEvent.clientY - startY);
       if (mode === "move") {
-        rack.x = Math.max(8, initialX + dx);
-        rack.y = Math.max(58, initialY + dy);
+        rack.x = Math.max(12, initX + dx);
+        rack.y = Math.max(12, initY + dy);
         if (rackEl) {
           rackEl.style.left = rack.x + "px";
           rackEl.style.top = rack.y + "px";
         }
       } else if (mode === "resize") {
-        rack.width = Math.max(MIN_RACK_WIDTH, initialW + dx);
-        rack.height = Math.max(MIN_RACK_HEIGHT, initialH + dy);
+        rack.width = Math.max(MIN_RACK_WIDTH, initW + dx);
+        rack.height = Math.max(MIN_RACK_HEIGHT, initH + dy);
         if (rackEl) {
           rackEl.style.width = rack.width + "px";
           rackEl.style.height = rack.height + "px";
@@ -306,21 +494,15 @@
       }
     }
 
-    function onUp(upEvent) {
-      if (!activeDrag || upEvent.pointerId !== activeDrag.pointerId) return;
+    function onUp(ev) {
+      if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      const moved =
-        rack.x !== initialX ||
-        rack.y !== initialY ||
-        rack.width !== initialW ||
-        rack.height !== initialH;
-      activeDrag = null;
-      if (moved) {
-        markChanged(true, (mode === "move" ? "Moved " : "Resized ") + rack.name + " (saved).");
-        renderCanvas();
-        renderInspector();
+      activeInteraction = null;
+      if (snapshotTaken) {
+        setStatus((mode === "move" ? "Moved " : "Resized ") + rack.number + ". Click Save Changes to persist.", "warn");
+        renderAll();
       }
     }
 
@@ -336,14 +518,10 @@
     dom.canvas.style.height = bounds.height + "px";
     dom.canvas.replaceChildren();
 
-    const titleBadge = document.createElement("div");
-    titleBadge.className = "wh-title-badge";
-    titleBadge.textContent = layout.title || "Low Consumption Warehouse";
-    dom.canvas.appendChild(titleBadge);
-
-    layout.racks.forEach(function (rack) {
+    const layout = activeLayout();
+    (layout.racks || []).forEach(function (rack) {
       const rackEl = document.createElement("div");
-      rackEl.className = "rack-box";
+      rackEl.className = "wms-rack";
       rackEl.dataset.rackId = rack.id;
       rackEl.style.left = rack.x + "px";
       rackEl.style.top = rack.y + "px";
@@ -351,116 +529,180 @@
       rackEl.style.height = rack.height + "px";
 
       if (rack.id === selectedRackId) rackEl.classList.add("is-selected");
-      if (isMatchRack(rack.id)) rackEl.classList.add("is-highlighted");
+      if (isHighlightedRack(rack.id)) rackEl.classList.add("is-highlighted");
+      if (activeFilter && !(rack.floors || []).some(floorMatchesFilter)) {
+        rackEl.classList.add("is-dimmed");
+      }
 
       const header = document.createElement("div");
-      header.className = "rack-header";
-      header.title = "Drag to move rack";
-      const nameSpan = document.createElement("span");
-      nameSpan.className = "rack-name";
-      nameSpan.textContent = rack.name || "Untitled Rack";
-      header.appendChild(nameSpan);
-      if (rack.description) {
-        const descSpan = document.createElement("span");
-        descSpan.className = "rack-desc";
-        descSpan.textContent = rack.description;
-        header.appendChild(descSpan);
+      header.className = "wms-rack-header";
+      header.title = editMode ? "Drag to move rack" : "Click to inspect rack";
+
+      const titleWrap = document.createElement("div");
+      titleWrap.className = "wms-rack-title-wrap";
+      const numEl = document.createElement("span");
+      numEl.className = "wms-rack-number";
+      numEl.textContent = rack.number || rack.name;
+      const nameEl = document.createElement("span");
+      nameEl.className = "wms-rack-name";
+      nameEl.textContent = rack.name && rack.name !== rack.number ? rack.name : "";
+      titleWrap.append(numEl, nameEl);
+
+      const occCount = (rack.floors || []).filter(function (f) { return f.codes && f.codes.length > 0; }).length;
+      const capEl = document.createElement("span");
+      capEl.className = "wms-rack-cap";
+      capEl.textContent = occCount + "/" + (rack.floors || []).length + " used";
+      header.append(titleWrap, capEl);
+
+      if (editMode) {
+        header.addEventListener("pointerdown", function (event) {
+          startRackInteraction(event, rack, "move");
+        });
       }
-      header.addEventListener("pointerdown", function (event) {
-        startPointerInteraction(event, rack, "move");
-      });
+
+      const tableHead = document.createElement("div");
+      tableHead.className = "wms-floor-head";
+      tableHead.innerHTML = "<span>Floor</span><span>Yarn Codes</span><span>Status</span>";
 
       const floorsWrap = document.createElement("div");
-      floorsWrap.className = "rack-floors";
+      floorsWrap.className = "wms-rack-floors";
 
       (rack.floors || []).forEach(function (floor) {
+        const occupied = Array.isArray(floor.codes) && floor.codes.length > 0;
         const floorEl = document.createElement("div");
-        floorEl.className = "rack-floor";
+        floorEl.className = "wms-floor-row " + (
+          floor.attention ? "is-attention" : (occupied ? "is-occupied" : "is-available")
+        );
         floorEl.dataset.floorId = floor.id;
+
         if (rack.id === selectedRackId && floor.id === selectedFloorId) {
           floorEl.classList.add("is-selected");
         }
-        if (isMatchFloor(rack.id, floor.id)) {
+        if (isHighlightedFloor(rack.id, floor.id)) {
           floorEl.classList.add("is-highlighted");
         }
-
-        const labelEl = document.createElement("div");
-        labelEl.className = "rack-floor-label";
-        labelEl.textContent = floor.name || "Floor";
-
-        const codesWrap = document.createElement("div");
-        codesWrap.className = "rack-floor-codes";
-
-        if (floor.codes && floor.codes.length) {
-          floor.codes.forEach(function (code) {
-            const chip = document.createElement("div");
-            chip.className = "rack-code-chip";
-            chip.textContent = code;
-            if (isMatchCode(rack.id, floor.id, code)) {
-              chip.classList.add("is-highlighted");
-            }
-            codesWrap.appendChild(chip);
-          });
-        } else {
-          const empty = document.createElement("div");
-          empty.className = "rack-code-empty";
-          empty.textContent = "Empty";
-          codesWrap.appendChild(empty);
+        if (activeFilter && !floorMatchesFilter(floor)) {
+          floorEl.classList.add("is-dimmed");
         }
 
+        const fLabel = document.createElement("div");
+        fLabel.className = "wms-floor-label";
+        fLabel.textContent = floor.name || floor.number || "Floor";
+
+        const fCodes = document.createElement("div");
+        fCodes.className = "wms-floor-codes";
+        if (occupied) {
+          floor.codes.forEach(function (code) {
+            const chip = document.createElement("span");
+            chip.className = "wms-code-pill";
+            chip.textContent = code;
+            if (isHighlightedCode(rack.id, floor.id, code)) {
+              chip.classList.add("is-highlighted");
+            }
+            fCodes.appendChild(chip);
+          });
+        } else {
+          const empty = document.createElement("span");
+          empty.className = "wms-code-none";
+          empty.textContent = "—";
+          fCodes.appendChild(empty);
+        }
+
+        const fStatus = document.createElement("div");
+        fStatus.className = "wms-floor-status";
+        fStatus.textContent = floor.attention ? "⚠ Attention" : (occupied ? "● Occupied" : "✓ Available");
+
+        floorEl.append(fLabel, fCodes, fStatus);
         floorEl.addEventListener("click", function (event) {
           event.stopPropagation();
           selectedRackId = rack.id;
           selectedFloorId = floor.id;
-          if (highlightState && !isMatchFloor(rack.id, floor.id)) {
+          floorCodeFilter = "";
+          if (highlightState && !isHighlightedFloor(rack.id, floor.id)) {
             highlightState = null;
-            updateHighlightBanner();
           }
           renderAll();
         });
 
-        floorEl.append(labelEl, codesWrap);
         floorsWrap.appendChild(floorEl);
-      });
-
-      const resizeHandle = document.createElement("div");
-      resizeHandle.className = "rack-resize-handle";
-      resizeHandle.title = "Drag to resize rack";
-      resizeHandle.setAttribute("aria-label", "Resize " + rack.name);
-      resizeHandle.addEventListener("pointerdown", function (event) {
-        startPointerInteraction(event, rack, "resize");
       });
 
       rackEl.addEventListener("click", function (event) {
         event.stopPropagation();
         selectedRackId = rack.id;
-        if (!findFloorById(rack, selectedFloorId)) {
-          selectedFloorId = null;
-        }
-        if (highlightState && !isMatchRack(rack.id)) {
+        if (!findFloorById(rack, selectedFloorId)) selectedFloorId = null;
+        if (highlightState && !isHighlightedRack(rack.id)) {
           highlightState = null;
-          updateHighlightBanner();
         }
         renderAll();
       });
 
-      rackEl.append(header, floorsWrap, resizeHandle);
+      rackEl.append(header, tableHead, floorsWrap);
+
+      if (editMode) {
+        const handle = document.createElement("div");
+        handle.className = "wms-resize-handle";
+        handle.title = "Drag to resize rack";
+        handle.setAttribute("aria-label", "Resize " + (rack.number || rack.name));
+        handle.addEventListener("pointerdown", function (event) {
+          startRackInteraction(event, rack, "resize");
+        });
+        rackEl.appendChild(handle);
+      }
+
       dom.canvas.appendChild(rackEl);
     });
 
     if (layout.entrance) {
-      const entrance = document.createElement("div");
-      entrance.className = "wh-entrance";
-      entrance.style.left = (layout.entrance.x || 492) + "px";
-      entrance.style.top = (layout.entrance.y || 638) + "px";
-      const arrow = document.createElement("div");
-      arrow.className = "wh-entrance-arrow";
-      const box = document.createElement("div");
-      box.className = "wh-entrance-box";
-      box.textContent = layout.entrance.label || "Entrance";
-      entrance.append(arrow, box);
-      dom.canvas.appendChild(entrance);
+      const ent = document.createElement("div");
+      ent.className = "wms-entrance";
+      ent.style.left = (layout.entrance.x || 492) + "px";
+      ent.style.top = (layout.entrance.y || 582) + "px";
+      ent.innerHTML = '<span class="wms-entrance-arrow" aria-hidden="true">▲</span><span></span>';
+      ent.lastElementChild.textContent = layout.entrance.label || "MAIN ENTRANCE";
+      dom.canvas.appendChild(ent);
     }
+
+    applyTransform();
+  }
+
+  function buildMoveSelect(sourceRack, sourceFloor, code) {
+    const select = document.createElement("select");
+    select.className = "wms-move-select";
+    select.setAttribute("aria-label", "Move " + code + " to another floor");
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Move to…";
+    select.appendChild(placeholder);
+
+    (activeLayout().racks || []).forEach(function (rack) {
+      (rack.floors || []).forEach(function (floor) {
+        if (rack.id === sourceRack.id && floor.id === sourceFloor.id) return;
+        const opt = document.createElement("option");
+        opt.value = rack.id + "::" + floor.id;
+        opt.textContent = (rack.number || rack.name) + " · " + floor.name;
+        select.appendChild(opt);
+      });
+    });
+
+    select.addEventListener("change", function () {
+      const val = select.value;
+      if (!val) return;
+      const parts = val.split("::");
+      const targetRack = findRackById(parts[0]);
+      const targetFloor = findFloorById(targetRack, parts[1]);
+      if (!targetRack || !targetFloor) return;
+      pushUndoSnapshot();
+      sourceFloor.codes = sourceFloor.codes.filter(function (c) { return c !== code; });
+      if (!targetFloor.codes.some(function (c) { return extractMainYarnCode(c) === extractMainYarnCode(code); })) {
+        targetFloor.codes.push(code);
+      }
+      selectedRackId = targetRack.id;
+      selectedFloorId = targetFloor.id;
+      setStatus("Moved " + code + " to " + targetRack.number + " · " + targetFloor.name + ". Click Save Changes to persist.", "warn");
+      renderAll();
+    });
+    return select;
   }
 
   function renderInspector() {
@@ -469,370 +711,695 @@
 
     const rack = findRackById(selectedRackId);
     if (!rack) {
-      const hint = document.createElement("p");
-      hint.className = "rack-inspector-empty";
-      hint.textContent = "Select a rack or floor on the layout to edit its name, size, floors, and assigned yarn codes. Drag a rack header to move it, or drag the bottom-right corner to resize.";
-      dom.inspectorBody.appendChild(hint);
+      const empty = document.createElement("div");
+      empty.className = "wms-inspector-empty";
+      empty.innerHTML =
+        "<strong>No location selected</strong>" +
+        "<p>Click any rack or floor on the warehouse map to inspect assigned yarn codes and occupancy.</p>";
+      dom.inspectorBody.appendChild(empty);
       return;
     }
 
-    const nameLabel = document.createElement("label");
-    nameLabel.className = "rack-field";
-    nameLabel.textContent = "Rack name / number";
-    const nameInput = document.createElement("input");
-    nameInput.type = "text";
-    nameInput.value = rack.name || "";
-    nameInput.placeholder = "e.g. Rack 1";
-    nameInput.addEventListener("input", function () {
-      rack.name = nameInput.value;
-      markChanged(true, "Updated rack name.");
-      renderCanvas();
-    });
-    nameLabel.appendChild(nameInput);
+    const totalFloors = (rack.floors || []).length;
+    const occupiedFloors = (rack.floors || []).filter(function (f) { return f.codes && f.codes.length > 0; }).length;
+    const availableFloors = totalFloors - occupiedFloors;
 
-    const descLabel = document.createElement("label");
-    descLabel.className = "rack-field";
-    descLabel.textContent = "Description / label";
-    const descInput = document.createElement("input");
-    descInput.type = "text";
-    descInput.value = rack.description || "";
-    descInput.placeholder = "Optional note";
-    descInput.addEventListener("input", function () {
-      rack.description = descInput.value;
-      markChanged(true, "Updated rack description.");
-      renderCanvas();
-    });
-    descLabel.appendChild(descInput);
+    const summaryCard = document.createElement("div");
+    summaryCard.className = "wms-ins-card";
+    summaryCard.innerHTML =
+      '<div class="wms-ins-card-title"></div>' +
+      '<div class="wms-ins-metrics">' +
+        '<div><span>Floors</span><strong>' + totalFloors + "</strong></div>" +
+        '<div><span>Occupied</span><strong class="txt-blue">' + occupiedFloors + "</strong></div>" +
+        '<div><span>Available</span><strong class="txt-green">' + availableFloors + "</strong></div>" +
+      "</div>";
+    summaryCard.querySelector(".wms-ins-card-title").textContent =
+      (rack.number || rack.name) + (rack.name && rack.name !== rack.number ? " — " + rack.name : "");
+    dom.inspectorBody.appendChild(summaryCard);
 
-    const dimsGrid = document.createElement("div");
-    dimsGrid.className = "rack-dims-grid";
-    [
-      { key: "x", label: "X", min: 0 },
-      { key: "y", label: "Y", min: 40 },
-      { key: "width", label: "Width", min: MIN_RACK_WIDTH },
-      { key: "height", label: "Height", min: MIN_RACK_HEIGHT }
-    ].forEach(function (field) {
-      const lbl = document.createElement("label");
-      lbl.className = "rack-field";
-      lbl.textContent = field.label;
-      const inp = document.createElement("input");
-      inp.type = "number";
-      inp.min = String(field.min);
-      inp.value = String(Math.round(rack[field.key]));
-      inp.addEventListener("change", function () {
-        const val = parseInt(inp.value, 10);
-        if (!Number.isFinite(val)) return;
-        rack[field.key] = Math.max(field.min, val);
-        inp.value = String(rack[field.key]);
-        markChanged(true, "Updated " + rack.name + " position/size.");
-        renderCanvas();
-      });
-      lbl.appendChild(inp);
-      dimsGrid.appendChild(lbl);
-    });
+    if (editMode) {
+      const form = document.createElement("div");
+      form.className = "wms-ins-section";
+
+      function makeField(labelText, key, type, min) {
+        const lbl = document.createElement("label");
+        lbl.className = "wms-field";
+        lbl.textContent = labelText;
+        const inp = document.createElement("input");
+        inp.type = type || "text";
+        if (min != null) inp.min = String(min);
+        inp.value = rack[key] == null ? "" : String(rack[key]);
+        inp.addEventListener("change", function () {
+          pushUndoSnapshot();
+          if (type === "number") {
+            const v = parseInt(inp.value, 10);
+            if (Number.isFinite(v)) rack[key] = Math.max(min || 0, v);
+          } else {
+            rack[key] = inp.value.trim();
+          }
+          setStatus("Updated " + (rack.number || rack.name) + ". Click Save Changes to persist.", "warn");
+          renderAll();
+        });
+        lbl.appendChild(inp);
+        return lbl;
+      }
+
+      form.append(
+        makeField("Rack Number", "number", "text"),
+        makeField("Rack Name", "name", "text"),
+        makeField("Description", "description", "text")
+      );
+      const dims = document.createElement("div");
+      dims.className = "wms-dims-grid";
+      dims.append(
+        makeField("X", "x", "number", 12),
+        makeField("Y", "y", "number", 12),
+        makeField("Width", "width", "number", MIN_RACK_WIDTH),
+        makeField("Height", "height", "number", MIN_RACK_HEIGHT)
+      );
+      form.appendChild(dims);
+      dom.inspectorBody.appendChild(form);
+    } else if (rack.description) {
+      const desc = document.createElement("p");
+      desc.className = "wms-ins-desc";
+      desc.textContent = rack.description;
+      dom.inspectorBody.appendChild(desc);
+    }
 
     const floorsHeader = document.createElement("div");
-    floorsHeader.className = "rack-inspector-subhead";
-    const floorsTitle = document.createElement("h4");
-    floorsTitle.textContent = "Floors (" + rack.floors.length + ")";
-    const addFloorBtn = document.createElement("button");
-    addFloorBtn.type = "button";
-    addFloorBtn.className = "button rack-mini-btn";
-    addFloorBtn.textContent = "+ Add Floor";
-    addFloorBtn.addEventListener("click", function () {
-      const nextNum = rack.floors.length + 1;
-      const suffix = nextNum === 1 ? "st" : (nextNum === 2 ? "nd" : (nextNum === 3 ? "rd" : "th"));
-      const newFloor = {
-        id: createId("floor"),
-        name: nextNum + suffix + " Floor",
-        codes: []
-      };
-      rack.floors.unshift(newFloor);
-      selectedFloorId = newFloor.id;
-      markChanged(true, "Added " + newFloor.name + " to " + rack.name + ".");
+    floorsHeader.className = "wms-ins-subhead";
+    const fhTitle = document.createElement("h4");
+    fhTitle.textContent = "Storage Floors";
+    floorsHeader.appendChild(fhTitle);
+
+    if (editMode) {
+      const addFloorBtn = document.createElement("button");
+      addFloorBtn.type = "button";
+      addFloorBtn.className = "button wms-mini-btn";
+      addFloorBtn.textContent = "+ Add Floor";
+      addFloorBtn.addEventListener("click", function () {
+        pushUndoSnapshot();
+        const nextNum = (rack.floors || []).length + 1;
+        const suffix = nextNum === 1 ? "st" : (nextNum === 2 ? "nd" : (nextNum === 3 ? "rd" : "th"));
+        const newFloor = {
+          id: createId("fl"),
+          number: "F" + nextNum,
+          name: nextNum + suffix + " Floor",
+          codes: [],
+          attention: false
+        };
+        rack.floors.unshift(newFloor);
+        selectedFloorId = newFloor.id;
+        setStatus("Added " + newFloor.name + " to " + rack.number + ".", "warn");
+        renderAll();
+      });
+      floorsHeader.appendChild(addFloorBtn);
+    }
+    dom.inspectorBody.appendChild(floorsHeader);
+
+    const floorList = document.createElement("div");
+    floorList.className = "wms-ins-floors";
+
+    (rack.floors || []).forEach(function (floor, idx) {
+      const occupied = Array.isArray(floor.codes) && floor.codes.length > 0;
+      const card = document.createElement("div");
+      card.className = "wms-ins-floor";
+      if (floor.id === selectedFloorId) card.classList.add("is-selected");
+      if (isHighlightedFloor(rack.id, floor.id)) card.classList.add("is-highlighted");
+
+      const top = document.createElement("div");
+      top.className = "wms-ins-floor-top";
+
+      if (editMode) {
+        const fNameInp = document.createElement("input");
+        fNameInp.type = "text";
+        fNameInp.className = "wms-floor-name-input";
+        fNameInp.value = floor.name || "";
+        fNameInp.addEventListener("change", function () {
+          pushUndoSnapshot();
+          floor.name = fNameInp.value.trim() || floor.name;
+          renderAll();
+        });
+
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "wms-icon-btn";
+        upBtn.textContent = "↑";
+        upBtn.title = "Move floor up";
+        upBtn.disabled = idx === 0;
+        upBtn.addEventListener("click", function () {
+          pushUndoSnapshot();
+          const tmp = rack.floors[idx - 1];
+          rack.floors[idx - 1] = floor;
+          rack.floors[idx] = tmp;
+          renderAll();
+        });
+
+        const dnBtn = document.createElement("button");
+        dnBtn.type = "button";
+        dnBtn.className = "wms-icon-btn";
+        dnBtn.textContent = "↓";
+        dnBtn.title = "Move floor down";
+        dnBtn.disabled = idx === rack.floors.length - 1;
+        dnBtn.addEventListener("click", function () {
+          pushUndoSnapshot();
+          const tmp = rack.floors[idx + 1];
+          rack.floors[idx + 1] = floor;
+          rack.floors[idx] = tmp;
+          renderAll();
+        });
+
+        const attBtn = document.createElement("button");
+        attBtn.type = "button";
+        attBtn.className = "wms-icon-btn" + (floor.attention ? " is-attention" : "");
+        attBtn.textContent = "⚠";
+        attBtn.title = "Toggle attention required";
+        attBtn.addEventListener("click", function () {
+          pushUndoSnapshot();
+          floor.attention = !floor.attention;
+          renderAll();
+        });
+
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "wms-icon-btn wms-icon-btn--danger";
+        rmBtn.textContent = "×";
+        rmBtn.title = "Remove floor";
+        rmBtn.addEventListener("click", function () {
+          const msg = occupied
+            ? 'Floor "' + floor.name + '" contains ' + floor.codes.length + " yarn code(s). Remove it?"
+            : 'Remove "' + floor.name + '"?';
+          if (!window.confirm(msg)) return;
+          pushUndoSnapshot();
+          rack.floors.splice(idx, 1);
+          if (selectedFloorId === floor.id) selectedFloorId = null;
+          renderAll();
+        });
+
+        top.append(fNameInp, upBtn, dnBtn, attBtn, rmBtn);
+      } else {
+        const title = document.createElement("strong");
+        title.textContent = floor.name + (floor.number ? " (" + floor.number + ")" : "");
+        const st = document.createElement("span");
+        st.className = "wms-status-tag " + (
+          floor.attention ? "is-attention" : (occupied ? "is-occupied" : "is-available")
+        );
+        st.textContent = floor.attention ? "Attention" : (occupied ? "Occupied · " + floor.codes.length : "Available");
+        top.append(title, st);
+      }
+
+      card.appendChild(top);
+
+      if (occupied) {
+        if (floor.codes.length > 3 && floor.id === selectedFloorId) {
+          const filterInp = document.createElement("input");
+          filterInp.type = "search";
+          filterInp.className = "wms-code-filter";
+          filterInp.placeholder = "Filter codes on this floor…";
+          filterInp.value = floorCodeFilter;
+          filterInp.addEventListener("input", function () {
+            floorCodeFilter = filterInp.value;
+            renderInspector();
+          });
+          card.appendChild(filterInp);
+        }
+
+        const codesList = document.createElement("div");
+        codesList.className = "wms-ins-codes";
+        floor.codes
+          .filter(function (c) {
+            if (!floorCodeFilter || floor.id !== selectedFloorId) return true;
+            return c.toUpperCase().includes(floorCodeFilter.trim().toUpperCase());
+          })
+          .forEach(function (code) {
+            const row = document.createElement("div");
+            row.className = "wms-ins-code-row";
+            if (isHighlightedCode(rack.id, floor.id, code)) row.classList.add("is-highlighted");
+            const codeSpan = document.createElement("span");
+            codeSpan.className = "wms-ins-code-text";
+            codeSpan.textContent = code;
+            row.appendChild(codeSpan);
+
+            if (editMode) {
+              const actions = document.createElement("div");
+              actions.className = "wms-ins-code-actions";
+              actions.appendChild(buildMoveSelect(rack, floor, code));
+              const delBtn = document.createElement("button");
+              delBtn.type = "button";
+              delBtn.className = "wms-icon-btn wms-icon-btn--danger";
+              delBtn.textContent = "×";
+              delBtn.title = "Remove " + code;
+              delBtn.addEventListener("click", function () {
+                pushUndoSnapshot();
+                floor.codes = floor.codes.filter(function (c) { return c !== code; });
+                setStatus("Removed " + code + " from " + rack.number + " · " + floor.name + ".", "warn");
+                renderAll();
+              });
+              actions.appendChild(delBtn);
+              row.appendChild(actions);
+            }
+            codesList.appendChild(row);
+          });
+        card.appendChild(codesList);
+      } else {
+        const avail = document.createElement("div");
+        avail.className = "wms-ins-empty-floor";
+        avail.textContent = "Available — no yarn codes assigned";
+        card.appendChild(avail);
+      }
+
+      if (editMode) {
+        const addForm = document.createElement("form");
+        addForm.className = "wms-add-code-form";
+        const addInput = document.createElement("input");
+        addInput.type = "text";
+        addInput.placeholder = "Assign yarn code (e.g. Y0120004)";
+        const addBtn = document.createElement("button");
+        addBtn.type = "submit";
+        addBtn.className = "button wms-mini-btn";
+        addBtn.textContent = "Assign";
+        addForm.append(addInput, addBtn);
+        addForm.addEventListener("submit", function (event) {
+          event.preventDefault();
+          const entry = addInput.value.trim().toUpperCase();
+          if (!entry) return;
+          const mainCode = extractMainYarnCode(entry);
+          if (!mainCode) return;
+
+          const existing = findLocations(entry, true);
+          if (existing.length) {
+            const sameFloor = existing.some(function (loc) {
+              return loc.rackId === rack.id && loc.floorId === floor.id;
+            });
+            if (sameFloor) {
+              setStatus(mainCode + " is already assigned to this floor.", "error");
+              return;
+            }
+            const locDesc = existing.map(function (l) { return l.rackNumber + " · " + l.floorName; }).join(", ");
+            const shouldMove = window.confirm(
+              'Yarn code "' + mainCode + '" is already assigned to ' + locDesc + ".\n\n" +
+              "Click OK to MOVE it to " + rack.number + " · " + floor.name + ", or Cancel to abort."
+            );
+            if (!shouldMove) return;
+            pushUndoSnapshot();
+            existing.forEach(function (loc) {
+              const srcRack = findRackById(loc.rackId);
+              const srcFloor = findFloorById(srcRack, loc.floorId);
+              if (srcFloor) {
+                srcFloor.codes = srcFloor.codes.filter(function (c) {
+                  return extractMainYarnCode(c) !== mainCode;
+                });
+              }
+            });
+            floor.codes.push(entry);
+            addInput.value = "";
+            setStatus("Moved " + entry + " to " + rack.number + " · " + floor.name + ". Click Save Changes.", "warn");
+            renderAll();
+            return;
+          }
+
+          pushUndoSnapshot();
+          floor.codes.push(entry);
+          addInput.value = "";
+          setStatus("Assigned " + entry + " to " + rack.number + " · " + floor.name + ". Click Save Changes.", "warn");
+          renderAll();
+        });
+        card.appendChild(addForm);
+      }
+
+      floorList.appendChild(card);
+    });
+
+    dom.inspectorBody.appendChild(floorList);
+  }
+
+  function renderSearchResult() {
+    if (!dom || !dom.searchResult) return;
+    if (!highlightState) {
+      dom.searchResult.hidden = true;
+      dom.searchResult.replaceChildren();
+      return;
+    }
+
+    dom.searchResult.replaceChildren();
+    const wrap = document.createElement("div");
+    wrap.className = "wms-search-card" + (highlightState.matches.length ? "" : " is-missing");
+
+    const info = document.createElement("div");
+    info.className = "wms-search-info";
+    if (!highlightState.matches.length) {
+      info.innerHTML =
+        "<strong>Rack Not Assigned</strong>" +
+        "<span>No rack location matched <b>" + escapeHtml(highlightState.query) + "</b>.</span>";
+    } else {
+      const m = highlightState.matches[0];
+      const more = highlightState.matches.length > 1 ? " (+" + (highlightState.matches.length - 1) + " more)" : "";
+      info.innerHTML =
+        "<strong>" + escapeHtml(m.rackNumber) + " · " + escapeHtml(m.floorName) + escapeHtml(more) + "</strong>" +
+        "<span>Code: <b>" + escapeHtml(highlightState.query) + "</b>" +
+        (highlightState.mainCode ? " (Main: " + escapeHtml(highlightState.mainCode) + ")" : "") +
+        " · Occupied</span>";
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "wms-search-actions";
+    if (highlightState.matches.length) {
+      const showBtn = document.createElement("button");
+      showBtn.type = "button";
+      showBtn.className = "button wms-btn-primary wms-mini-btn";
+      showBtn.textContent = "Show in Rack Layout";
+      showBtn.addEventListener("click", function () {
+        const m = highlightState.matches[0];
+        selectedRackId = m.rackId;
+        selectedFloorId = m.floorId;
+        centerOnRack(m.rackId, 1.05);
+        renderAll();
+      });
+      actions.appendChild(showBtn);
+    }
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "button wms-mini-btn";
+    clearBtn.textContent = "Clear";
+    clearBtn.addEventListener("click", function () {
+      highlightState = null;
+      dom.searchInput.value = "";
       renderAll();
     });
-    floorsHeader.append(floorsTitle, addFloorBtn);
+    actions.appendChild(clearBtn);
 
-    const floorsList = document.createElement("div");
-    floorsList.className = "rack-inspector-floors";
-
-    rack.floors.forEach(function (floor, floorIdx) {
-      const card = document.createElement("div");
-      card.className = "rack-inspector-floor";
-      if (floor.id === selectedFloorId) card.classList.add("is-selected");
-      if (isMatchFloor(rack.id, floor.id)) card.classList.add("is-highlighted");
-
-      const topRow = document.createElement("div");
-      topRow.className = "rack-inspector-floor-top";
-
-      const floorNameInput = document.createElement("input");
-      floorNameInput.type = "text";
-      floorNameInput.className = "rack-floor-name-input";
-      floorNameInput.value = floor.name || "";
-      floorNameInput.addEventListener("focus", function () {
-        selectedFloorId = floor.id;
-      });
-      floorNameInput.addEventListener("input", function () {
-        floor.name = floorNameInput.value;
-        markChanged(true, "Updated floor name.");
-        renderCanvas();
-      });
-
-      const moveUpBtn = document.createElement("button");
-      moveUpBtn.type = "button";
-      moveUpBtn.className = "rack-icon-btn";
-      moveUpBtn.textContent = "↑";
-      moveUpBtn.title = "Move floor up";
-      moveUpBtn.disabled = floorIdx === 0;
-      moveUpBtn.addEventListener("click", function () {
-        const tmp = rack.floors[floorIdx - 1];
-        rack.floors[floorIdx - 1] = floor;
-        rack.floors[floorIdx] = tmp;
-        markChanged(true, "Reordered floors in " + rack.name + ".");
-        renderAll();
-      });
-
-      const moveDownBtn = document.createElement("button");
-      moveDownBtn.type = "button";
-      moveDownBtn.className = "rack-icon-btn";
-      moveDownBtn.textContent = "↓";
-      moveDownBtn.title = "Move floor down";
-      moveDownBtn.disabled = floorIdx === rack.floors.length - 1;
-      moveDownBtn.addEventListener("click", function () {
-        const tmp = rack.floors[floorIdx + 1];
-        rack.floors[floorIdx + 1] = floor;
-        rack.floors[floorIdx] = tmp;
-        markChanged(true, "Reordered floors in " + rack.name + ".");
-        renderAll();
-      });
-
-      const removeFloorBtn = document.createElement("button");
-      removeFloorBtn.type = "button";
-      removeFloorBtn.className = "rack-icon-btn rack-icon-btn--danger";
-      removeFloorBtn.textContent = "×";
-      removeFloorBtn.title = "Remove floor";
-      removeFloorBtn.addEventListener("click", function () {
-        if (!window.confirm('Remove "' + floor.name + '" from ' + rack.name + "?")) return;
-        rack.floors.splice(floorIdx, 1);
-        if (selectedFloorId === floor.id) selectedFloorId = null;
-        markChanged(true, "Removed floor from " + rack.name + ".");
-        renderAll();
-      });
-
-      topRow.append(floorNameInput, moveUpBtn, moveDownBtn, removeFloorBtn);
-
-      const chipsWrap = document.createElement("div");
-      chipsWrap.className = "rack-inspector-chips";
-      (floor.codes || []).forEach(function (code, codeIdx) {
-        const chip = document.createElement("span");
-        chip.className = "rack-inspector-chip";
-        if (isMatchCode(rack.id, floor.id, code)) chip.classList.add("is-highlighted");
-        const text = document.createElement("span");
-        text.textContent = code;
-        const del = document.createElement("button");
-        del.type = "button";
-        del.textContent = "×";
-        del.title = "Remove " + code;
-        del.addEventListener("click", function () {
-          floor.codes.splice(codeIdx, 1);
-          markChanged(true, "Removed " + code + " from " + rack.name + " · " + floor.name + ".");
-          renderAll();
-        });
-        chip.append(text, del);
-        chipsWrap.appendChild(chip);
-      });
-
-      const addCodeRow = document.createElement("form");
-      addCodeRow.className = "rack-add-code-row";
-      const codeInput = document.createElement("input");
-      codeInput.type = "text";
-      codeInput.placeholder = "Add code(s), e.g. Y0120004";
-      const addCodeBtn = document.createElement("button");
-      addCodeBtn.type = "submit";
-      addCodeBtn.className = "button rack-mini-btn";
-      addCodeBtn.textContent = "Add";
-      addCodeRow.append(codeInput, addCodeBtn);
-      addCodeRow.addEventListener("submit", function (event) {
-        event.preventDefault();
-        const rawList = codeInput.value.split(/[,;\n]+/).map(function (c) { return c.trim().toUpperCase(); }).filter(Boolean);
-        if (!rawList.length) return;
-        let addedCount = 0;
-        rawList.forEach(function (entry) {
-          const main = extractMainYarnCode(entry);
-          if (!main) return;
-          const exists = floor.codes.some(function (existing) {
-            return normalizeCode(existing) === main;
-          });
-          if (!exists) {
-            floor.codes.push(entry);
-            addedCount += 1;
-          }
-        });
-        codeInput.value = "";
-        if (addedCount > 0) {
-          markChanged(true, "Added " + addedCount + " yarn code(s) to " + rack.name + " · " + floor.name + ".");
-          renderAll();
-        } else {
-          setStatus("Code(s) already exist on this floor.", true);
-        }
-      });
-
-      card.append(topRow, chipsWrap, addCodeRow);
-      floorsList.appendChild(card);
-    });
-
-    dom.inspectorBody.append(nameLabel, descLabel, dimsGrid, floorsHeader, floorsList);
+    wrap.append(info, actions);
+    dom.searchResult.appendChild(wrap);
+    dom.searchResult.hidden = false;
   }
 
   function renderAll() {
+    updateSummaryCards();
+    updateToolbarState();
+    renderSearchResult();
     renderCanvas();
     renderInspector();
-    updateToolbarState();
-    updateHighlightBanner();
+  }
+
+  function enterEditMode() {
+    if (editMode) return;
+    workingLayout = cloneData(savedLayout);
+    historyPast = [];
+    historyFuture = [];
+    hasUnsavedChanges = false;
+    editMode = true;
+    setStatus("Edit Mode active — drag headers to move, drag corners to resize, or edit details on the right.", "warn");
+    renderAll();
+  }
+
+  function leaveEditMode(skipConfirm) {
+    if (!editMode) return true;
+    if (!skipConfirm && hasUnsavedChanges) {
+      if (!window.confirm("You have unsaved layout changes. Discard them and return to View Mode?")) {
+        return false;
+      }
+    }
+    workingLayout = cloneData(savedLayout);
+    historyPast = [];
+    historyFuture = [];
+    hasUnsavedChanges = false;
+    editMode = false;
+    setStatus("View Mode active — layout is locked to prevent accidental changes.", "");
+    renderAll();
+    return true;
+  }
+
+  function saveChanges() {
+    try {
+      const latestRaw = localStorage.getItem(STORAGE_KEY);
+      if (latestRaw) {
+        const latest = JSON.parse(latestRaw);
+        if (latest && latest.updatedAt && loadedUpdatedAt && latest.updatedAt !== loadedUpdatedAt) {
+          if (!window.confirm("This rack layout was updated in another browser tab. Overwrite with your changes?")) {
+            return;
+          }
+        }
+      }
+    } catch (error) {
+      // Ignore read errors
+    }
+
+    const ok = persistLayout(workingLayout);
+    if (!ok) {
+      setStatus("Could not save changes (browser storage may be unavailable or full).", "error");
+      return;
+    }
+    savedLayout = cloneData(workingLayout);
+    loadedUpdatedAt = savedLayout.updatedAt;
+    hasUnsavedChanges = false;
+    historyPast = [];
+    historyFuture = [];
+    rebuildCodeIndex();
+    setStatus("Warehouse layout changes saved successfully.", "success");
+    renderAll();
+  }
+
+  function getNextRackNumber() {
+    let maxNum = 0;
+    (activeLayout().racks || []).forEach(function (rack) {
+      const m = String(rack.number || rack.name || "").match(/(\d+)/);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    });
+    return maxNum + 1;
   }
 
   function addRack() {
-    const num = getNextRackNumber();
-    const offset = (layout.racks.length % 6) * 28;
+    if (!editMode) return;
+    pushUndoSnapshot();
+    const n = getNextRackNumber();
+    const numStr = "RACK " + pad2(n);
+    const offset = (workingLayout.racks.length % 5) * 32;
     const rack = {
-      id: createId("rack"),
-      name: "Rack " + num,
+      id: ensureUniqueRackId(workingLayout.racks, "rack-" + pad2(n)),
+      number: numStr,
+      name: "New Rack " + pad2(n),
       description: "",
-      x: 60 + offset,
-      y: 100 + offset,
-      width: 420,
-      height: 220,
+      x: 80 + offset,
+      y: 80 + offset,
+      width: 460,
+      height: 236,
       floors: [
-        { id: createId("floor"), name: "3rd Floor", codes: [] },
-        { id: createId("floor"), name: "2nd Floor", codes: [] },
-        { id: createId("floor"), name: "1st Floor", codes: [] }
+        { id: createId("fl"), number: "F3", name: "3rd Floor", codes: [], attention: false },
+        { id: createId("fl"), number: "F2", name: "2nd Floor", codes: [], attention: false },
+        { id: createId("fl"), number: "F1", name: "1st Floor", codes: [], attention: false }
       ]
     };
-    layout.racks.push(rack);
+    workingLayout.racks.push(rack);
     selectedRackId = rack.id;
     selectedFloorId = null;
-    markChanged(true, "Added " + rack.name + " (saved).");
+    centerOnRack(rack.id, Math.min(zoom, 1));
+    setStatus("Added " + rack.number + ". Click Save Changes to persist.", "warn");
     renderAll();
-    scrollToRack(rack.id);
   }
 
-  function cloneRackWithNewIds(sourceRack, nameSuffix, dx, dy) {
-    const copy = cloneData(sourceRack);
-    copy.id = createId("rack");
-    copy.name = sourceRack.name + (nameSuffix || " Copy");
-    copy.x = Math.max(8, (sourceRack.x || 40) + (dx || 32));
-    copy.y = Math.max(58, (sourceRack.y || 80) + (dy || 32));
-    copy.floors = (copy.floors || []).map(function (floor) {
+  function duplicateRack() {
+    if (!editMode) return;
+    const source = findRackById(selectedRackId);
+    if (!source) return;
+    pushUndoSnapshot();
+    const copy = cloneData(source);
+    const n = getNextRackNumber();
+    copy.id = ensureUniqueRackId(workingLayout.racks, "rack-" + pad2(n));
+    copy.number = "RACK " + pad2(n);
+    copy.name = (source.name || source.number) + " Copy";
+    copy.x = (source.x || 40) + 36;
+    copy.y = (source.y || 44) + 36;
+    copy.floors = (copy.floors || []).map(function (f) {
       return {
-        id: createId("floor"),
-        name: floor.name,
-        codes: (floor.codes || []).slice()
+        id: createId("fl"),
+        number: f.number,
+        name: f.name,
+        codes: (f.codes || []).slice(),
+        attention: Boolean(f.attention)
       };
     });
-    return copy;
-  }
-
-  function duplicateSelectedRack() {
-    const rack = findRackById(selectedRackId);
-    if (!rack) return;
-    const copy = cloneRackWithNewIds(rack, " Copy", 34, 34);
-    layout.racks.push(copy);
+    workingLayout.racks.push(copy);
     selectedRackId = copy.id;
     selectedFloorId = null;
-    markChanged(true, "Duplicated " + rack.name + " as " + copy.name + " (saved).");
+    centerOnRack(copy.id, Math.min(zoom, 1));
+    setStatus("Duplicated " + source.number + " as " + copy.number + ". Click Save Changes to persist.", "warn");
     renderAll();
-    scrollToRack(copy.id);
   }
 
-  function copySelectedRack() {
-    const rack = findRackById(selectedRackId);
-    if (!rack) return;
-    clipboardRack = cloneData(rack);
-    updateToolbarState();
-    setStatus("Copied " + rack.name + " to clipboard. Click Paste to create a copy.", false);
-  }
-
-  function pasteRack() {
-    if (!clipboardRack) return;
-    const copy = cloneRackWithNewIds(clipboardRack, " (Pasted)", 42, 42);
-    layout.racks.push(copy);
-    selectedRackId = copy.id;
-    selectedFloorId = null;
-    markChanged(true, "Pasted " + copy.name + " (saved).");
-    renderAll();
-    scrollToRack(copy.id);
-  }
-
-  function deleteSelectedRack() {
-    const idx = layout.racks.findIndex(function (r) { return r.id === selectedRackId; });
+  function deleteRack() {
+    if (!editMode) return;
+    const idx = workingLayout.racks.findIndex(function (r) { return r.id === selectedRackId; });
     if (idx < 0) return;
-    const rack = layout.racks[idx];
-    if (!window.confirm('Delete "' + rack.name + '" and all of its floors?')) return;
-    layout.racks.splice(idx, 1);
+    const rack = workingLayout.racks[idx];
+    const codeCount = (rack.floors || []).reduce(function (sum, f) { return sum + (f.codes ? f.codes.length : 0); }, 0);
+    const msg = codeCount > 0
+      ? rack.number + " contains " + codeCount + " assigned yarn code(s). Delete this rack?"
+      : "Delete " + rack.number + " (" + rack.name + ")?";
+    if (!window.confirm(msg)) return;
+    pushUndoSnapshot();
+    workingLayout.racks.splice(idx, 1);
     selectedRackId = null;
     selectedFloorId = null;
-    if (highlightState) {
-      highlightState.matches = findLocations(highlightState.code);
-    }
-    markChanged(true, "Deleted " + rack.name + " (saved).");
+    setStatus("Deleted " + rack.number + ". Click Save Changes to persist.", "warn");
     renderAll();
   }
 
-  function saveLayoutManually() {
-    const ok = persistLayout(layout);
-    hasUnsavedIndicator = false;
-    if (dom && dom.saveBtn) dom.saveBtn.classList.remove("has-changes");
-    setStatus(
-      ok
-        ? "Warehouse layout saved locally."
-        : "Could not save layout (browser storage may be disabled or full).",
-      !ok
-    );
+  function undo() {
+    if (!editMode || !historyPast.length) return;
+    historyFuture.push(cloneData(workingLayout));
+    workingLayout = historyPast.pop();
+    hasUnsavedChanges = true;
+    setStatus("Undid last layout change.", "");
+    renderAll();
   }
 
-  function resetLayout() {
-    if (!window.confirm("Reset the warehouse layout to the original default design? All custom racks, positions, and yarn code assignments will be replaced.")) {
+  function redo() {
+    if (!editMode || !historyFuture.length) return;
+    historyPast.push(cloneData(workingLayout));
+    workingLayout = historyFuture.pop();
+    hasUnsavedChanges = true;
+    setStatus("Redid layout change.", "");
+    renderAll();
+  }
+
+  function performSearch(query) {
+    const clean = String(query || "").trim();
+    if (!clean) {
+      highlightState = null;
+      renderAll();
       return;
     }
-    layout = createDefaultLayout();
-    selectedRackId = null;
-    selectedFloorId = null;
-    highlightState = null;
-    persistLayout(layout);
-    setStatus("Reset layout to the default Low Consumption Warehouse design.", false);
+
+    const mainCode = extractMainYarnCode(clean);
+    const exactCodeMatches = findLocations(clean, editMode);
+    if (exactCodeMatches.length) {
+      highlightState = { query: clean, mainCode: mainCode, matches: exactCodeMatches };
+      selectedRackId = exactCodeMatches[0].rackId;
+      selectedFloorId = exactCodeMatches[0].floorId;
+      centerOnRack(exactCodeMatches[0].rackId, 1.05);
+      renderAll();
+      return;
+    }
+
+    const normQuery = normalizeText(clean);
+    const metaMatches = [];
+    (activeLayout().racks || []).forEach(function (rack) {
+      const rackHit = normalizeText(rack.number) === normQuery || normalizeText(rack.name) === normQuery;
+      (rack.floors || []).forEach(function (floor) {
+        const floorHit = normalizeText(floor.name) === normQuery || normalizeText(floor.number) === normQuery;
+        if (rackHit || floorHit) {
+          metaMatches.push({
+            rackId: rack.id,
+            rackNumber: rack.number || rack.name,
+            rackName: rack.name || rack.number,
+            floorId: floor.id,
+            floorNumber: floor.number || "",
+            floorName: floor.name || "",
+            assignedCode: "",
+            mainCode: ""
+          });
+        }
+      });
+    });
+
+    highlightState = {
+      query: clean,
+      mainCode: metaMatches.length ? "" : mainCode,
+      matches: metaMatches
+    };
+    if (metaMatches.length) {
+      selectedRackId = metaMatches[0].rackId;
+      selectedFloorId = metaMatches[0].floorId;
+      centerOnRack(metaMatches[0].rackId, 1.0);
+    }
     renderAll();
   }
 
-  function scrollToRack(rackId) {
-    if (!dom || !dom.canvasScroll) return;
+  function openView() {
+    if (!dom) return;
+    dom.mainView.hidden = true;
+    dom.layoutView.hidden = false;
+    dom.appShell.classList.add("app--wide");
+    dom.openNavBtn.setAttribute("aria-pressed", "true");
+    renderAll();
     requestAnimationFrame(function () {
-      const rackEl = dom.canvas.querySelector('[data-rack-id="' + rackId + '"]');
-      if (rackEl) {
-        rackEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-      }
+      if (!highlightState) fitToScreen();
+      window.scrollTo({ top: 0, behavior: "auto" });
     });
+  }
+
+  function closeView() {
+    if (!dom) return;
+    if (editMode && !leaveEditMode(false)) return;
+    dom.layoutView.hidden = true;
+    dom.mainView.hidden = false;
+    dom.appShell.classList.remove("app--wide");
+    dom.openNavBtn.setAttribute("aria-pressed", "false");
+    window.scrollTo({ top: 0, behavior: "auto" });
   }
 
   function showCodeInLayout(code) {
-    const mainCode = extractMainYarnCode(code);
-    const matches = findLocations(code);
+    const clean = String(code || "").trim();
+    const mainCode = extractMainYarnCode(clean);
+    const matches = findLocations(clean, false);
     highlightState = {
-      code: String(code || mainCode),
+      query: clean || mainCode,
       mainCode: mainCode,
       matches: matches
     };
+    if (dom && dom.searchInput) dom.searchInput.value = clean;
     if (matches.length) {
       selectedRackId = matches[0].rackId;
       selectedFloorId = matches[0].floorId;
-      setStatus("Highlighted " + matches[0].rackName + " · " + matches[0].floorName + " for " + mainCode + ".", false);
+      setStatus("Located " + mainCode + " at " + matches[0].rackNumber + " · " + matches[0].floorName + ".", "success");
     } else {
-      setStatus('No rack assignment found for "' + mainCode + '".', true);
+      setStatus('Yarn code "' + mainCode + '" is not assigned to any rack.', "error");
     }
     openView();
     if (matches.length) {
-      scrollToRack(matches[0].rackId);
+      requestAnimationFrame(function () {
+        centerOnRack(matches[0].rackId, 1.05);
+      });
     }
+  }
+
+  function bindPanAndWheel() {
+    dom.mapViewport.addEventListener("pointerdown", function (event) {
+      if (event.target.closest(".wms-rack")) return;
+      if (event.button !== 0 && event.pointerType === "mouse") return;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const initPanX = panX;
+      const initPanY = panY;
+      dom.mapViewport.classList.add("is-panning");
+      activeInteraction = { pointerId: event.pointerId, mode: "pan" };
+
+      function onMove(ev) {
+        if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
+        panX = initPanX + (ev.clientX - startX);
+        panY = initPanY + (ev.clientY - startY);
+        applyTransform();
+      }
+      function onUp(ev) {
+        if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        dom.mapViewport.classList.remove("is-panning");
+        activeInteraction = null;
+      }
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+
+    dom.mapViewport.addEventListener("wheel", function (event) {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const delta = event.deltaY < 0 ? 0.1 : -0.1;
+      zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round((zoom + delta) * 100) / 100));
+      applyTransform();
+    }, { passive: false });
   }
 
   function init() {
@@ -842,65 +1409,111 @@
       layoutView: document.getElementById("rack-layout-view"),
       openNavBtn: document.getElementById("open-rack-layout"),
       backBtn: document.getElementById("rack-back-btn"),
-      addBtn: document.getElementById("rack-add-btn"),
-      editBtn: document.getElementById("rack-edit-btn"),
-      duplicateBtn: document.getElementById("rack-duplicate-btn"),
-      copyBtn: document.getElementById("rack-copy-btn"),
-      pasteBtn: document.getElementById("rack-paste-btn"),
-      deleteBtn: document.getElementById("rack-delete-btn"),
-      saveBtn: document.getElementById("rack-save-btn"),
-      resetBtn: document.getElementById("rack-reset-btn"),
+      updatedAtEl: document.getElementById("wms-updated-at"),
+      modeViewBtn: document.getElementById("wms-mode-view"),
+      modeEditBtn: document.getElementById("wms-mode-edit"),
+      statRacks: document.getElementById("wms-stat-racks"),
+      statFloors: document.getElementById("wms-stat-floors"),
+      statOccupied: document.getElementById("wms-stat-occupied"),
+      statAvailable: document.getElementById("wms-stat-available"),
+      cardRacks: document.getElementById("wms-card-racks"),
+      cardFloors: document.getElementById("wms-card-floors"),
+      cardOccupied: document.getElementById("wms-card-occupied"),
+      cardAvailable: document.getElementById("wms-card-available"),
       searchForm: document.getElementById("rack-search-form"),
       searchInput: document.getElementById("rack-search-input"),
-      highlightBanner: document.getElementById("rack-highlight-banner"),
-      highlightText: document.getElementById("rack-highlight-text"),
-      highlightClearBtn: document.getElementById("rack-highlight-clear"),
+      searchResult: document.getElementById("wms-search-result"),
+      editToolbar: document.getElementById("wms-edit-toolbar"),
+      addBtn: document.getElementById("rack-add-btn"),
+      duplicateBtn: document.getElementById("rack-duplicate-btn"),
+      deleteBtn: document.getElementById("rack-delete-btn"),
+      undoBtn: document.getElementById("wms-undo-btn"),
+      redoBtn: document.getElementById("wms-redo-btn"),
+      saveBtn: document.getElementById("rack-save-btn"),
+      cancelBtn: document.getElementById("wms-cancel-btn"),
+      zoomOutBtn: document.getElementById("wms-zoom-out"),
+      zoomInBtn: document.getElementById("wms-zoom-in"),
+      zoomLevelEl: document.getElementById("wms-zoom-level"),
+      fitBtn: document.getElementById("wms-fit-btn"),
+      resetViewBtn: document.getElementById("wms-reset-view"),
       statusEl: document.getElementById("rack-status"),
-      canvasScroll: document.getElementById("rack-canvas-scroll"),
+      mapViewport: document.getElementById("wms-map-viewport"),
       canvas: document.getElementById("rack-canvas"),
-      inspector: document.getElementById("rack-inspector"),
       inspectorBody: document.getElementById("rack-inspector-body")
     };
 
     if (!dom.layoutView || !dom.openNavBtn) return;
 
     dom.openNavBtn.addEventListener("click", openView);
-    dom.backBtn.addEventListener("click", function () {
-      clearHighlight();
-      closeView();
+    dom.backBtn.addEventListener("click", closeView);
+    dom.modeViewBtn.addEventListener("click", function () { leaveEditMode(false); });
+    dom.modeEditBtn.addEventListener("click", enterEditMode);
+
+    dom.cardRacks.addEventListener("click", function () { activeFilter = null; renderAll(); });
+    dom.cardFloors.addEventListener("click", function () { activeFilter = null; renderAll(); });
+    dom.cardOccupied.addEventListener("click", function () {
+      activeFilter = activeFilter === "occupied" ? null : "occupied";
+      renderAll();
     });
+    dom.cardAvailable.addEventListener("click", function () {
+      activeFilter = activeFilter === "available" ? null : "available";
+      renderAll();
+    });
+
     dom.addBtn.addEventListener("click", addRack);
-    dom.editBtn.addEventListener("click", function () {
-      if (!selectedRackId) return;
-      const firstInput = dom.inspectorBody.querySelector("input");
-      if (firstInput) firstInput.focus();
-      dom.inspector.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    dom.duplicateBtn.addEventListener("click", duplicateRack);
+    dom.deleteBtn.addEventListener("click", deleteRack);
+    dom.undoBtn.addEventListener("click", undo);
+    dom.redoBtn.addEventListener("click", redo);
+    dom.saveBtn.addEventListener("click", saveChanges);
+    dom.cancelBtn.addEventListener("click", function () { leaveEditMode(false); });
+
+    dom.zoomInBtn.addEventListener("click", function () {
+      zoom = Math.min(MAX_ZOOM, Math.round((zoom + 0.15) * 100) / 100);
+      applyTransform();
     });
-    dom.duplicateBtn.addEventListener("click", duplicateSelectedRack);
-    dom.copyBtn.addEventListener("click", copySelectedRack);
-    dom.pasteBtn.addEventListener("click", pasteRack);
-    dom.deleteBtn.addEventListener("click", deleteSelectedRack);
-    dom.saveBtn.addEventListener("click", saveLayoutManually);
-    dom.resetBtn.addEventListener("click", resetLayout);
-    dom.highlightClearBtn.addEventListener("click", clearHighlight);
+    dom.zoomOutBtn.addEventListener("click", function () {
+      zoom = Math.max(MIN_ZOOM, Math.round((zoom - 0.15) * 100) / 100);
+      applyTransform();
+    });
+    dom.fitBtn.addEventListener("click", fitToScreen);
+    dom.resetViewBtn.addEventListener("click", resetView);
 
     dom.searchForm.addEventListener("submit", function (event) {
       event.preventDefault();
-      const query = dom.searchInput.value.trim();
-      if (!query) {
-        clearHighlight();
-        return;
-      }
-      showCodeInLayout(query);
+      performSearch(dom.searchInput.value);
     });
 
     dom.canvas.addEventListener("click", function () {
       selectedRackId = null;
       selectedFloorId = null;
-      if (highlightState) {
-        highlightState = null;
-      }
       renderAll();
+    });
+
+    bindPanAndWheel();
+
+    window.addEventListener("beforeunload", function (event) {
+      if (!editMode || !hasUnsavedChanges) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+
+    window.addEventListener("storage", function (event) {
+      if (event.key !== STORAGE_KEY || !event.newValue) return;
+      try {
+        const updated = JSON.parse(event.newValue);
+        if (updated && Array.isArray(updated.racks)) {
+          savedLayout = updated;
+          loadedUpdatedAt = updated.updatedAt || null;
+          rebuildCodeIndex();
+          if (!editMode) {
+            workingLayout = cloneData(savedLayout);
+            if (!dom.layoutView.hidden) renderAll();
+          }
+        }
+      } catch (error) {
+        // Ignore malformed storage payload
+      }
     });
   }
 
@@ -912,7 +1525,7 @@
 
   window.YarnRackLayout = {
     extractMainYarnCode: extractMainYarnCode,
-    findLocations: findLocations,
+    findLocations: function (code) { return findLocations(code, false); },
     showCodeInLayout: showCodeInLayout,
     openView: openView,
     closeView: closeView
