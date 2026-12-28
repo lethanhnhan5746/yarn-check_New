@@ -25,6 +25,10 @@ create trigger trg_warehouse_layouts_updated_at
 before update on public.warehouse_layouts
 for each row execute function public.set_warehouse_layout_updated_at();
 
+-- Grant Data API table privileges (required on newer Supabase projects)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on table public.warehouse_layouts to anon, authenticated;
+
 -- Enable Row Level Security
 alter table public.warehouse_layouts enable row level security;
 
