@@ -4,6 +4,10 @@
   const SETTINGS_KEY = "yarn-check-cloud-settings:v1";
   const POLL_INTERVAL_MS = 30000;
 
+  function normalizeSupabaseUrl(url) {
+    return String(url || "").trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, "");
+  }
+
   function loadSettings() {
     const defaults = window.YARN_CHECK_CLOUD_CONFIG || {};
     let stored = {};
@@ -14,7 +18,7 @@
       stored = {};
     }
     return {
-      supabaseUrl: String(stored.supabaseUrl || defaults.supabaseUrl || "").trim().replace(/\/+$/, ""),
+      supabaseUrl: normalizeSupabaseUrl(stored.supabaseUrl || defaults.supabaseUrl || ""),
       supabaseAnonKey: String(stored.supabaseAnonKey || defaults.supabaseAnonKey || "").trim(),
       layoutId: String(stored.layoutId || defaults.layoutId || "lc-warehouse").trim() || "lc-warehouse",
       table: String(stored.table || defaults.table || "warehouse_layouts").trim() || "warehouse_layouts",
@@ -25,7 +29,7 @@
   function saveSettings(next) {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-        supabaseUrl: String(next.supabaseUrl || "").trim().replace(/\/+$/, ""),
+        supabaseUrl: normalizeSupabaseUrl(next.supabaseUrl || ""),
         supabaseAnonKey: String(next.supabaseAnonKey || "").trim(),
         layoutId: String(next.layoutId || "lc-warehouse").trim() || "lc-warehouse",
         table: String(next.table || "warehouse_layouts").trim() || "warehouse_layouts",
