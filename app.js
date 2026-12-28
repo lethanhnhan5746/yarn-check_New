@@ -8,8 +8,10 @@
   const exportWorkbookButton = document.getElementById("export-workbook");
   const quickViewSection = document.getElementById("quick-view-section");
   const qvNotRequiredBtn = document.getElementById("qv-not-required-btn");
+  const qvNewRequiredBtn = document.getElementById("qv-new-required-btn");
   const qvPendingBtn = document.getElementById("qv-pending-btn");
   const qvNotRequiredCount = document.getElementById("qv-not-required-count");
+  const qvNewRequiredCount = document.getElementById("qv-new-required-count");
   const qvPendingCount = document.getElementById("qv-pending-count");
   const quickViewPanel = document.getElementById("quick-view-panel");
   const quickViewTitle = document.getElementById("quick-view-title");
@@ -275,15 +277,19 @@
   }
 
   function setInlineStringCell(doc, cellEl, textValue, ns) {
-    cellEl.setAttribute("t", "inlineStr");
-    // Remove only value/formula/inline-string children so style attributes (s) stay intact
+    // Preserve cell style (s) and ref (r) attributes while replacing or clearing content
     while (cellEl.firstChild) {
       cellEl.removeChild(cellEl.firstChild);
     }
+    if (textValue === "" || textValue == null) {
+      cellEl.removeAttribute("t");
+      return;
+    }
+    cellEl.setAttribute("t", "inlineStr");
     const isEl = ns ? doc.createElementNS(ns, "is") : doc.createElement("is");
     const tEl = ns ? doc.createElementNS(ns, "t") : doc.createElement("t");
     tEl.setAttribute("xml:space", "preserve");
-    tEl.textContent = String(textValue == null ? "" : textValue);
+    tEl.textContent = String(textValue);
     isEl.appendChild(tEl);
     cellEl.appendChild(isEl);
   }
@@ -360,7 +366,7 @@
       list.push({
         row: record.stockRow,
         col: record.stockCol,
-        value: record.details["Actual Stock Check"]
+        value: isStockEmpty(record) ? "" : record.details["Actual Stock Check"]
       });
     });
 
@@ -497,7 +503,11 @@
     }
 
     const cellAddr = XLSX.utils.encode_cell({ r: record.stockRow, c: record.stockCol });
-    sheet[cellAddr] = { t: "s", v: displayValue };
+    if (displayValue === "" || displayValue == null) {
+      delete sheet[cellAddr];
+    } else {
+      sheet[cellAddr] = { t: "s", v: displayValue };
+    }
 
     if (record.stockRow < range.s.r) range.s.r = record.stockRow;
     if (record.stockRow > range.e.r) range.e.r = record.stockRow;
@@ -508,7 +518,7 @@
     modifiedRecords.add(record);
     hasUnexportedChanges = true;
     if (!skipPersist) {
-      saveDraft(workbook.name, record, displayValue);
+      saveDraft(workbook.name, record, displayValue == null ? "" : displayValue);
       if (fileHandle) {
         scheduleAutoSave();
       }
@@ -591,6 +601,7 @@
   }
 
   function createStockEditor(record, stockValueElement, onStockUpdated) {
+    let isEmpty = isStockEmpty(record);
     const parsed = parseStockValue(record.details["Actual Stock Check"]);
     let currentValue = parsed.value;
     let currentUnit = parsed.unit;
@@ -608,10 +619,18 @@
     const title = document.createElement("span");
     title.className = "stock-editor-title";
     title.textContent = "Update Actual Stock Check";
+    const headerRight = document.createElement("div");
+    headerRight.className = "stock-editor-header-right";
     const hint = document.createElement("span");
     hint.className = "stock-editor-badge";
     hint.textContent = record.details["Kanban/Low Consumption"];
-    header.append(title, hint);
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "button stock-clear-btn";
+    clearBtn.textContent = "Clear";
+    clearBtn.setAttribute("aria-label", "Clear Actual Stock Check value");
+    headerRight.append(hint, clearBtn);
+    header.append(title, headerRight);
 
     const scopeNote = document.createElement("p");
     scopeNote.className = "stock-editor-scope";
@@ -626,7 +645,8 @@
     valueInput.step = "any";
     valueInput.min = "0";
     valueInput.className = "stock-value-input";
-    valueInput.value = formatStockNumber(currentValue);
+    valueInput.placeholder = "Empty";
+    valueInput.value = isEmpty ? "" : formatStockNumber(currentValue);
     valueInput.setAttribute("aria-label", "Actual Stock Check value");
 
     const unitSelect = document.createElement("select");
@@ -694,7 +714,26 @@
       if (activeQuickView) renderQuickView();
     }
 
+    function clearValue() {
+      isEmpty = true;
+      currentValue = 0;
+      valueInput.value = "";
+      targets.forEach(function (target) {
+        target.details["Actual Stock Check"] = "—";
+        writeStockCell(target, "");
+      });
+      if (typeof onStockUpdated === "function") {
+        onStockUpdated(targets, "—", null, currentUnit, record);
+      } else {
+        stockValueElement.textContent = "—";
+      }
+      updateQuickViewCounts();
+      if (activeQuickView) renderQuickView();
+      valueInput.focus();
+    }
+
     function commit() {
+      isEmpty = false;
       const display = formatStockNumber(currentValue) + " " + currentUnit;
       valueInput.value = formatStockNumber(currentValue);
       applyValue(display);
@@ -710,6 +749,7 @@
       if (raw === "") return;
       const parsedVal = parseFloat(raw.replace(",", "."));
       if (!Number.isFinite(parsedVal)) return;
+      isEmpty = false;
       currentValue = Math.max(0, parsedVal);
       const display = formatStockNumber(currentValue) + " " + currentUnit;
       applyValue(display);
@@ -717,7 +757,9 @@
 
     valueInput.addEventListener("blur", function () {
       if (String(valueInput.value).trim() === "") {
-        valueInput.value = formatStockNumber(currentValue);
+        if (!isEmpty) {
+          valueInput.value = formatStockNumber(currentValue);
+        }
       } else {
         commit();
       }
@@ -725,24 +767,35 @@
 
     unitSelect.addEventListener("change", function () {
       currentUnit = unitSelect.value;
-      commit();
+      if (!isEmpty) {
+        commit();
+      }
     });
 
     minusBtn.addEventListener("click", function () {
-      currentValue = Math.max(0, currentValue - getStep());
+      currentValue = isEmpty ? 0 : Math.max(0, currentValue - getStep());
       commit();
     });
 
     plusBtn.addEventListener("click", function () {
-      currentValue = Math.max(0, currentValue + getStep());
+      currentValue = isEmpty ? getStep() : Math.max(0, currentValue + getStep());
       commit();
     });
 
+    clearBtn.addEventListener("click", clearValue);
+
     editor.append(header, scopeNote, inputRow, stepRow);
     editor.syncFromExternal = function (newValue, newUnit) {
-      currentValue = newValue;
+      if (newValue == null) {
+        isEmpty = true;
+        currentValue = 0;
+        valueInput.value = "";
+      } else {
+        isEmpty = false;
+        currentValue = newValue;
+        valueInput.value = formatStockNumber(newValue);
+      }
       currentUnit = newUnit;
-      valueInput.value = formatStockNumber(newValue);
       if (Array.from(unitSelect.options).some(function (opt) { return opt.value === newUnit; })) {
         unitSelect.value = newUnit;
       }
@@ -758,7 +811,12 @@
   function getQuickViewRecords(mode) {
     if (mode === "not-required") {
       return records.filter(function (record) {
-        return record.category.key === "yarnnotrequired" || record.category.key === "newyarnrequired";
+        return record.category.key === "yarnnotrequired";
+      });
+    }
+    if (mode === "new-required") {
+      return records.filter(function (record) {
+        return record.category.key === "newyarnrequired";
       });
     }
     if (mode === "pending") {
@@ -769,6 +827,14 @@
     return [];
   }
 
+  function clearQuickViewActiveButtons() {
+    [qvNotRequiredBtn, qvNewRequiredBtn, qvPendingBtn].forEach(function (btn) {
+      if (!btn) return;
+      btn.classList.remove("active");
+      btn.setAttribute("aria-selected", "false");
+    });
+  }
+
   function updateQuickViewCounts() {
     if (!quickViewSection) return;
     const hasWorkbook = Boolean(workbook && records.length);
@@ -777,14 +843,13 @@
       activeQuickView = null;
       quickViewPanel.hidden = true;
       qvNotRequiredCount.textContent = "0";
+      if (qvNewRequiredCount) qvNewRequiredCount.textContent = "0";
       qvPendingCount.textContent = "0";
-      qvNotRequiredBtn.classList.remove("active");
-      qvPendingBtn.classList.remove("active");
-      qvNotRequiredBtn.setAttribute("aria-selected", "false");
-      qvPendingBtn.setAttribute("aria-selected", "false");
+      clearQuickViewActiveButtons();
       return;
     }
     qvNotRequiredCount.textContent = String(getQuickViewRecords("not-required").length);
+    if (qvNewRequiredCount) qvNewRequiredCount.textContent = String(getQuickViewRecords("new-required").length);
     qvPendingCount.textContent = String(getQuickViewRecords("pending").length);
   }
 
@@ -795,27 +860,43 @@
     }
 
     const items = getQuickViewRecords(activeQuickView);
-    const isNotRequired = activeQuickView === "not-required";
+    const metaByMode = {
+      "not-required": {
+        btn: qvNotRequiredBtn,
+        title: "Yarn Not Required (" + items.length + ")",
+        subtitle: "All items from \"Yarn Not Required\".",
+        empty: "No items found in \"Yarn Not Required\"."
+      },
+      "new-required": {
+        btn: qvNewRequiredBtn,
+        title: "New Yarn Required (" + items.length + ")",
+        subtitle: "All items from \"New Yarn Required\".",
+        empty: "No items found in \"New Yarn Required\"."
+      },
+      "pending": {
+        btn: qvPendingBtn,
+        title: "Yarn Required – Stock Check Pending (" + items.length + ")",
+        subtitle: "Items from \"Yarn Required New\" with empty or missing \"Actual Stock Check\".",
+        empty: "All items in \"Yarn Required New\" already have an Actual Stock Check value."
+      }
+    };
+    const config = metaByMode[activeQuickView];
+    if (!config) return;
 
-    qvNotRequiredBtn.classList.toggle("active", isNotRequired);
-    qvPendingBtn.classList.toggle("active", !isNotRequired);
-    qvNotRequiredBtn.setAttribute("aria-selected", String(isNotRequired));
-    qvPendingBtn.setAttribute("aria-selected", String(!isNotRequired));
+    clearQuickViewActiveButtons();
+    if (config.btn) {
+      config.btn.classList.add("active");
+      config.btn.setAttribute("aria-selected", "true");
+    }
 
-    quickViewTitle.textContent = isNotRequired
-      ? "Yarn Not Required (" + items.length + ")"
-      : "Yarn Required – Stock Check Pending (" + items.length + ")";
-    quickViewSubtitle.textContent = isNotRequired
-      ? "All items from \"Yarn Not Required\" and \"New Yarn Required\"."
-      : "Items from \"Yarn Required New\" with empty or missing \"Actual Stock Check\".";
+    quickViewTitle.textContent = config.title;
+    quickViewSubtitle.textContent = config.subtitle;
 
     quickViewList.replaceChildren();
     if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "quick-view-empty";
-      empty.textContent = isNotRequired
-        ? "No items found in \"Yarn Not Required\" or \"New Yarn Required\"."
-        : "All items in \"Yarn Required New\" already have an Actual Stock Check value.";
+      empty.textContent = config.empty;
       quickViewList.appendChild(empty);
       quickViewPanel.hidden = false;
       return;
@@ -879,10 +960,7 @@
   function toggleQuickView(mode) {
     if (activeQuickView === mode) {
       activeQuickView = null;
-      qvNotRequiredBtn.classList.remove("active");
-      qvPendingBtn.classList.remove("active");
-      qvNotRequiredBtn.setAttribute("aria-selected", "false");
-      qvPendingBtn.setAttribute("aria-selected", "false");
+      clearQuickViewActiveButtons();
       quickViewPanel.hidden = true;
       return;
     }
@@ -895,6 +973,11 @@
       toggleQuickView("not-required");
     });
   }
+  if (qvNewRequiredBtn) {
+    qvNewRequiredBtn.addEventListener("click", function () {
+      toggleQuickView("new-required");
+    });
+  }
   if (qvPendingBtn) {
     qvPendingBtn.addEventListener("click", function () {
       toggleQuickView("pending");
@@ -903,10 +986,7 @@
   if (quickViewClose) {
     quickViewClose.addEventListener("click", function () {
       activeQuickView = null;
-      qvNotRequiredBtn.classList.remove("active");
-      qvPendingBtn.classList.remove("active");
-      qvNotRequiredBtn.setAttribute("aria-selected", "false");
-      qvPendingBtn.setAttribute("aria-selected", "false");
+      clearQuickViewActiveButtons();
       quickViewPanel.hidden = true;
     });
   }
@@ -992,8 +1072,8 @@
         const draftKey = sheetName + "::" + normalize(code) + "::" + record.stockRow;
         if (Object.prototype.hasOwnProperty.call(draft, draftKey)) {
           const savedValue = draft[draftKey];
-          record.details["Actual Stock Check"] = savedValue;
-          writeStockCell(record, savedValue, true);
+          record.details["Actual Stock Check"] = savedValue === "" || savedValue == null ? "—" : savedValue;
+          writeStockCell(record, savedValue === "" || savedValue == null ? "" : savedValue, true);
           restoredCount += 1;
         }
         rowsRead += 1;
