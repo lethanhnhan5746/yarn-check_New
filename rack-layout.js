@@ -431,13 +431,16 @@
     return { x: 40, y: snapToGrid(maxBottom) };
   }
 
-  function autoArrangeRacks() {
+  function autoArrangeRacks(mode, count) {
     if (!editMode) return;
     const racks = workingLayout.racks || [];
     if (!racks.length) return;
+    const safeCount = Math.max(1, Math.min(20, parseInt(count, 10) || 2));
     pushUndoSnapshot();
 
-    const cols = racks.length <= 2 ? racks.length : (racks.length <= 6 ? 2 : 3);
+    const cols = mode === "rows"
+      ? Math.max(1, Math.ceil(racks.length / safeCount))
+      : Math.max(1, Math.min(racks.length, safeCount));
     const colGap = 56;
     const rowGap = 48;
     const marginX = 48;
@@ -475,9 +478,30 @@
       workingLayout.entrance.y = snapToGrid(maxBottom + 36);
     }
 
-    setStatus("Auto-arranged " + racks.length + " racks with open space. Click Save Changes to persist.", "warn");
+    const totalRows = Math.ceil(racks.length / cols);
+    setStatus(
+      "Auto-arranged " + racks.length + " racks into " + totalRows + " row(s) × " + cols + " column(s). Click Save Changes to persist.",
+      "warn"
+    );
     renderAll();
     fitToScreen();
+  }
+
+  function openAutoArrangeDialog() {
+    if (!editMode || !dom || !dom.arrangeDialog) return;
+    const racks = workingLayout.racks || [];
+    if (!racks.length) {
+      setStatus("No racks to arrange.", "error");
+      return;
+    }
+    const defaultCols = racks.length <= 2 ? racks.length : (racks.length <= 6 ? 2 : 3);
+    dom.arrangeCountInput.value = String(defaultCols);
+    const colsRadio = dom.arrangeForm.querySelector('input[name="arrange-by"][value="cols"]');
+    if (colsRadio) colsRadio.checked = true;
+    dom.arrangeCountLabel.textContent = "Number of columns";
+    dom.arrangeDialog.showModal();
+    dom.arrangeCountInput.focus();
+    dom.arrangeCountInput.select();
   }
 
   function getCanvasBounds() {
@@ -1665,6 +1689,11 @@
       duplicateBtn: document.getElementById("rack-duplicate-btn"),
       deleteBtn: document.getElementById("rack-delete-btn"),
       autoArrangeBtn: document.getElementById("wms-auto-arrange-btn"),
+      arrangeDialog: document.getElementById("wms-arrange-dialog"),
+      arrangeForm: document.getElementById("wms-arrange-form"),
+      arrangeCountLabel: document.getElementById("wms-arrange-count-label"),
+      arrangeCountInput: document.getElementById("wms-arrange-count"),
+      arrangeCancelBtn: document.getElementById("wms-arrange-cancel"),
       undoBtn: document.getElementById("wms-undo-btn"),
       redoBtn: document.getElementById("wms-redo-btn"),
       saveBtn: document.getElementById("rack-save-btn"),
@@ -1701,7 +1730,28 @@
     dom.addBtn.addEventListener("click", addRack);
     dom.duplicateBtn.addEventListener("click", duplicateRack);
     dom.deleteBtn.addEventListener("click", deleteRack);
-    if (dom.autoArrangeBtn) dom.autoArrangeBtn.addEventListener("click", autoArrangeRacks);
+    if (dom.autoArrangeBtn) dom.autoArrangeBtn.addEventListener("click", openAutoArrangeDialog);
+    if (dom.arrangeForm) {
+      dom.arrangeForm.querySelectorAll('input[name="arrange-by"]').forEach(function (radio) {
+        radio.addEventListener("change", function () {
+          dom.arrangeCountLabel.textContent =
+            radio.value === "rows" ? "Number of rows" : "Number of columns";
+        });
+      });
+      dom.arrangeForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        const selected = dom.arrangeForm.querySelector('input[name="arrange-by"]:checked');
+        const mode = selected ? selected.value : "cols";
+        const count = parseInt(dom.arrangeCountInput.value, 10);
+        dom.arrangeDialog.close();
+        autoArrangeRacks(mode, count);
+      });
+    }
+    if (dom.arrangeCancelBtn) {
+      dom.arrangeCancelBtn.addEventListener("click", function () {
+        dom.arrangeDialog.close();
+      });
+    }
     dom.undoBtn.addEventListener("click", undo);
     dom.redoBtn.addEventListener("click", redo);
     dom.saveBtn.addEventListener("click", saveChanges);
