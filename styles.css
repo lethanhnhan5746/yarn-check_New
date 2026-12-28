@@ -1189,7 +1189,18 @@ select {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: .06em;
-  pointer-events: none;
+  cursor: pointer;
+}
+.wms-view.is-edit-mode .wms-entrance { cursor: grab; }
+.wms-view.is-edit-mode .wms-entrance:active { cursor: grabbing; }
+.wms-entrance.is-selected {
+  border: 2px solid #ea580c;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, .2);
+  z-index: 15;
+}
+.wms-entrance.is-dragging {
+  z-index: 26;
+  box-shadow: 0 8px 20px rgba(15, 41, 66, .22);
 }
 .wms-entrance-arrow { color: #2563eb; font-size: 11px; }
 

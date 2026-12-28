@@ -489,6 +489,11 @@
       maxX = Math.max(maxX, (rack.x || 0) + (rack.width || MIN_RACK_WIDTH) + padRight);
       maxY = Math.max(maxY, (rack.y || 0) + (rack.height || MIN_RACK_HEIGHT) + padBottom);
     });
+    const ent = activeLayout().entrance;
+    if (ent) {
+      maxX = Math.max(maxX, (ent.x || 0) + 220 + (editMode ? 200 : 40));
+      maxY = Math.max(maxY, (ent.y || 0) + 80 + (editMode ? 200 : 40));
+    }
     return { width: maxX, height: maxY };
   }
 
@@ -766,8 +771,69 @@
       ent.className = "wms-entrance";
       ent.style.left = (layout.entrance.x || 492) + "px";
       ent.style.top = (layout.entrance.y || 582) + "px";
+      if (selectedRackId === "__entrance__") ent.classList.add("is-selected");
+      ent.title = editMode ? "Drag to move entrance marker" : "Main entrance";
       ent.innerHTML = '<span class="wms-entrance-arrow" aria-hidden="true">▲</span><span></span>';
       ent.lastElementChild.textContent = layout.entrance.label || "MAIN ENTRANCE";
+
+      if (editMode) {
+        ent.addEventListener("pointerdown", function (event) {
+          if (event.button !== 0 && event.pointerType === "mouse") return;
+          event.stopPropagation();
+          event.preventDefault();
+          const startX = event.clientX;
+          const startY = event.clientY;
+          const initX = layout.entrance.x || 492;
+          const initY = layout.entrance.y || 582;
+          let snapshotTaken = false;
+          selectedRackId = "__entrance__";
+          selectedFloorId = null;
+          ent.classList.add("is-dragging");
+          activeInteraction = { pointerId: event.pointerId, mode: "move-entrance" };
+
+          function onMove(ev) {
+            if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
+            const dx = (ev.clientX - startX) / zoom;
+            const dy = (ev.clientY - startY) / zoom;
+            if (!snapshotTaken && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+              pushUndoSnapshot();
+              snapshotTaken = true;
+            }
+            layout.entrance.x = Math.max(12, snapToGrid(initX + dx));
+            layout.entrance.y = Math.max(12, snapToGrid(initY + dy));
+            ent.style.left = layout.entrance.x + "px";
+            ent.style.top = layout.entrance.y + "px";
+            const bounds = getCanvasBounds();
+            dom.canvas.style.width = bounds.width + "px";
+            dom.canvas.style.height = bounds.height + "px";
+          }
+
+          function onUp(ev) {
+            if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            ent.classList.remove("is-dragging");
+            activeInteraction = null;
+            if (snapshotTaken) {
+              setStatus("Moved entrance marker. Click Save Changes to persist.", "warn");
+            }
+            renderAll();
+          }
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onUp);
+        });
+      }
+
+      ent.addEventListener("click", function (event) {
+        event.stopPropagation();
+        selectedRackId = "__entrance__";
+        selectedFloorId = null;
+        renderAll();
+      });
+
       dom.canvas.appendChild(ent);
     }
 
@@ -816,6 +882,59 @@
   function renderInspector() {
     if (!dom || !dom.inspectorBody) return;
     dom.inspectorBody.replaceChildren();
+
+    if (selectedRackId === "__entrance__" && activeLayout().entrance) {
+      const ent = activeLayout().entrance;
+      const card = document.createElement("div");
+      card.className = "wms-ins-card";
+      card.innerHTML = '<div class="wms-ins-card-title">Entrance Marker</div>';
+      if (editMode) {
+        const lbl = document.createElement("label");
+        lbl.className = "wms-field";
+        lbl.textContent = "Label";
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.value = ent.label || "MAIN ENTRANCE";
+        inp.addEventListener("change", function () {
+          pushUndoSnapshot();
+          ent.label = inp.value.trim() || "MAIN ENTRANCE";
+          setStatus("Updated entrance label. Click Save Changes to persist.", "warn");
+          renderAll();
+        });
+        lbl.appendChild(inp);
+        card.appendChild(lbl);
+
+        const dims = document.createElement("div");
+        dims.className = "wms-dims-grid";
+        [{ k: "x", label: "X" }, { k: "y", label: "Y" }].forEach(function (f) {
+          const fl = document.createElement("label");
+          fl.className = "wms-field";
+          fl.textContent = f.label;
+          const fi = document.createElement("input");
+          fi.type = "number";
+          fi.min = "12";
+          fi.value = String(Math.round(ent[f.k] || 0));
+          fi.addEventListener("change", function () {
+            const v = parseInt(fi.value, 10);
+            if (!Number.isFinite(v)) return;
+            pushUndoSnapshot();
+            ent[f.k] = Math.max(12, v);
+            setStatus("Moved entrance marker. Click Save Changes to persist.", "warn");
+            renderAll();
+          });
+          fl.appendChild(fi);
+          dims.appendChild(fl);
+        });
+        card.appendChild(dims);
+      } else {
+        const p = document.createElement("p");
+        p.className = "wms-ins-desc";
+        p.textContent = "Switch to Edit Layout to drag or rename the entrance marker.";
+        card.appendChild(p);
+      }
+      dom.inspectorBody.appendChild(card);
+      return;
+    }
 
     const rack = findRackById(selectedRackId);
     if (!rack) {
@@ -1483,7 +1602,7 @@
 
   function bindPanAndWheel() {
     dom.mapViewport.addEventListener("pointerdown", function (event) {
-      if (event.target.closest(".wms-rack")) return;
+      if (event.target.closest(".wms-rack") || event.target.closest(".wms-entrance")) return;
       if (event.button !== 0 && event.pointerType === "mouse") return;
       const startX = event.clientX;
       const startY = event.clientY;
