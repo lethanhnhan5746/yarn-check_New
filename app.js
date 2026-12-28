@@ -10,9 +10,11 @@
   const qvNotRequiredBtn = document.getElementById("qv-not-required-btn");
   const qvNewRequiredBtn = document.getElementById("qv-new-required-btn");
   const qvPendingBtn = document.getElementById("qv-pending-btn");
+  const qvCompletedBtn = document.getElementById("qv-completed-btn");
   const qvNotRequiredCount = document.getElementById("qv-not-required-count");
   const qvNewRequiredCount = document.getElementById("qv-new-required-count");
   const qvPendingCount = document.getElementById("qv-pending-count");
+  const qvCompletedCount = document.getElementById("qv-completed-count");
   const quickViewPanel = document.getElementById("quick-view-panel");
   const quickViewTitle = document.getElementById("quick-view-title");
   const quickViewSubtitle = document.getElementById("quick-view-subtitle");
@@ -849,11 +851,16 @@
         return record.category.key === "yarnrequirednew" && isStockEmpty(record);
       });
     }
+    if (mode === "completed") {
+      return records.filter(function (record) {
+        return !isStockEmpty(record);
+      });
+    }
     return [];
   }
 
   function clearQuickViewActiveButtons() {
-    [qvNotRequiredBtn, qvNewRequiredBtn, qvPendingBtn].forEach(function (btn) {
+    [qvNotRequiredBtn, qvNewRequiredBtn, qvPendingBtn, qvCompletedBtn].forEach(function (btn) {
       if (!btn) return;
       btn.classList.remove("active");
       btn.setAttribute("aria-selected", "false");
@@ -870,12 +877,14 @@
       qvNotRequiredCount.textContent = "0";
       if (qvNewRequiredCount) qvNewRequiredCount.textContent = "0";
       qvPendingCount.textContent = "0";
+      if (qvCompletedCount) qvCompletedCount.textContent = "0";
       clearQuickViewActiveButtons();
       return;
     }
     qvNotRequiredCount.textContent = String(getQuickViewRecords("not-required").length);
     if (qvNewRequiredCount) qvNewRequiredCount.textContent = String(getQuickViewRecords("new-required").length);
     qvPendingCount.textContent = String(getQuickViewRecords("pending").length);
+    if (qvCompletedCount) qvCompletedCount.textContent = String(getQuickViewRecords("completed").length);
   }
 
   function renderQuickView() {
@@ -903,6 +912,12 @@
         title: "Yarn Required – Stock Check Pending (" + items.length + ")",
         subtitle: "Items from \"Yarn Required New\" with empty or missing \"Actual Stock Check\".",
         empty: "All items in \"Yarn Required New\" already have an Actual Stock Check value."
+      },
+      "completed": {
+        btn: qvCompletedBtn,
+        title: "Stock Check Done (" + items.length + ")",
+        subtitle: "Items with an \"Actual Stock Check\" value entered.",
+        empty: "No items have an Actual Stock Check value yet."
       }
     };
     const config = metaByMode[activeQuickView];
@@ -941,7 +956,9 @@
       codeEl.textContent = record.code;
 
       const sheetBadge = document.createElement("span");
-      let badgeClass = "quick-view-sheet--pending";
+      let badgeClass = activeQuickView === "completed"
+        ? "quick-view-sheet--completed"
+        : "quick-view-sheet--pending";
       if (record.category.key === "yarnnotrequired") badgeClass = "quick-view-sheet--not-required";
       else if (record.category.key === "newyarnrequired") badgeClass = "quick-view-sheet--new-required";
       sheetBadge.className = "quick-view-sheet " + badgeClass;
@@ -1006,6 +1023,11 @@
   if (qvPendingBtn) {
     qvPendingBtn.addEventListener("click", function () {
       toggleQuickView("pending");
+    });
+  }
+  if (qvCompletedBtn) {
+    qvCompletedBtn.addEventListener("click", function () {
+      toggleQuickView("completed");
     });
   }
   if (quickViewClose) {
@@ -1694,7 +1716,7 @@
     const preview = cameraPreview.getBoundingClientRect();
     const minSide = Math.min(preview.width, preview.height);
     if (minSide <= 0) return;
-    const size = Math.min(Math.floor(minSide), Math.max(150, Math.floor(minSide * 0.56)));
+    const size = Math.max(0, Math.min(Math.floor(minSide - 8), Math.floor(minSide * 0.94)));
     handwritingGuide.style.width = size + "px";
     handwritingGuide.style.height = size + "px";
   }
