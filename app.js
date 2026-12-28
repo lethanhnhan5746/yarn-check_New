@@ -988,8 +988,9 @@
 
       btn.append(top, meta);
       btn.addEventListener("click", function () {
+        const allowEditStock = activeQuickView === "completed";
         codeInput.value = record.code;
-        lookup(record.code);
+        lookup(record.code, { allowEditStock: allowEditStock });
         resultsPanel.scrollIntoView({ block: "start", behavior: "smooth" });
       });
       fragment.appendChild(btn);
@@ -1226,7 +1227,8 @@
     processSelectedFile(file, null);
   });
 
-  function lookup(code) {
+  function lookup(code, options) {
+    const allowEditStock = Boolean(options && options.allowEditStock);
     const searchedCode = String(code == null ? "" : code).trim();
     if (!searchedCode) {
       setStatus(cameraStatus, "Enter or scan a yarn code first.", true);
@@ -1374,7 +1376,7 @@
         card.appendChild(showRackBtn);
       }
       let editor = null;
-      if (stockValueElement && isStockEditable(record)) {
+      if (stockValueElement && (isStockEditable(record) || allowEditStock || !isStockEmpty(record))) {
         editor = createStockEditor(record, stockValueElement, handleStockUpdated);
         card.appendChild(editor);
       }
