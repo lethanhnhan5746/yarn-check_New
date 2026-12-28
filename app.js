@@ -1206,6 +1206,38 @@
     if (!matches.length) {
       resultSummary.textContent = "Yarn code not available";
       resultSummary.classList.add("no-match");
+      if (window.YarnRackLayout) {
+        const fallbackLocations = window.YarnRackLayout.findLocations(searchedCode);
+        if (fallbackLocations.length) {
+          const card = document.createElement("article");
+          card.className = "result-card";
+          const details = document.createElement("dl");
+          const codeTerm = document.createElement("dt");
+          codeTerm.textContent = "Yarn Code";
+          const codeValue = document.createElement("dd");
+          codeValue.textContent = searchedCode;
+          const rackTerm = document.createElement("dt");
+          rackTerm.textContent = "Rack Number";
+          const rackValue = document.createElement("dd");
+          rackValue.textContent = Array.from(new Set(fallbackLocations.map(function (loc) { return loc.rackName; }))).join(", ");
+          const floorTerm = document.createElement("dt");
+          floorTerm.textContent = "Floor";
+          const floorValue = document.createElement("dd");
+          floorValue.textContent = fallbackLocations.map(function (loc) {
+            return fallbackLocations.length > 1 ? loc.rackName + ": " + loc.floorName : loc.floorName;
+          }).join(" · ");
+          details.append(codeTerm, codeValue, rackTerm, rackValue, floorTerm, floorValue);
+          const showRackBtn = document.createElement("button");
+          showRackBtn.type = "button";
+          showRackBtn.className = "button button-secondary show-rack-btn";
+          showRackBtn.textContent = "Show It in the Rack Layout";
+          showRackBtn.addEventListener("click", function () {
+            window.YarnRackLayout.showCodeInLayout(searchedCode);
+          });
+          card.append(details, showRackBtn);
+          resultList.appendChild(card);
+        }
+      }
       return;
     }
     resultSummary.classList.remove("no-match");
@@ -1239,6 +1271,26 @@
       const sheetValue = document.createElement("dd");
       sheetValue.textContent = record.category.sheet;
       details.append(sheetTerm, sheetValue);
+      const rackLocations = window.YarnRackLayout
+        ? window.YarnRackLayout.findLocations(record.code)
+        : [];
+      const rackTerm = document.createElement("dt");
+      rackTerm.textContent = "Rack Number";
+      const rackValue = document.createElement("dd");
+      const floorTerm = document.createElement("dt");
+      floorTerm.textContent = "Floor";
+      const floorValue = document.createElement("dd");
+      if (rackLocations.length) {
+        rackValue.textContent = Array.from(new Set(rackLocations.map(function (loc) { return loc.rackName; }))).join(", ");
+        floorValue.textContent = rackLocations.map(function (loc) {
+          return rackLocations.length > 1 ? loc.rackName + ": " + loc.floorName : loc.floorName;
+        }).join(" · ");
+      } else {
+        rackValue.textContent = "Rack Not Assigned";
+        rackValue.className = "rack-not-assigned";
+        floorValue.textContent = "—";
+      }
+      details.append(rackTerm, rackValue, floorTerm, floorValue);
       let stockValueElement = null;
       displayFields.forEach(function (field) {
         const term = document.createElement("dt");
@@ -1251,6 +1303,16 @@
         details.append(term, value);
       });
       card.append(badge, details);
+      if (window.YarnRackLayout) {
+        const showRackBtn = document.createElement("button");
+        showRackBtn.type = "button";
+        showRackBtn.className = "button button-secondary show-rack-btn";
+        showRackBtn.textContent = "Show It in the Rack Layout";
+        showRackBtn.addEventListener("click", function () {
+          window.YarnRackLayout.showCodeInLayout(record.code);
+        });
+        card.appendChild(showRackBtn);
+      }
       let editor = null;
       if (stockValueElement && isStockEditable(record)) {
         editor = createStockEditor(record, stockValueElement, handleStockUpdated);
