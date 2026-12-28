@@ -991,8 +991,8 @@ select {
 .wms-map-viewport {
   position: relative;
   overflow: hidden;
-  height: 62vh;
-  min-height: 440px;
+  height: 70vh;
+  min-height: 540px;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   background-color: #e9eef4;
@@ -1006,6 +1006,11 @@ select {
   position: relative;
   transform-origin: 0 0;
   user-select: none;
+}
+.wms-view.is-edit-mode .wms-canvas {
+  border: 1.5px dashed #94a3b8;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, .35);
 }
 
 /* Rack unit */
@@ -1024,12 +1029,17 @@ select {
 .wms-rack.is-selected {
   border: 2px solid #ea580c;
   box-shadow: 0 0 0 3px rgba(234, 88, 12, .2), 0 6px 18px rgba(15, 41, 66, .14);
-  z-index: 4;
+  z-index: 10;
+}
+.wms-rack.is-dragging {
+  z-index: 25;
+  box-shadow: 0 12px 28px rgba(15, 41, 66, .24);
+  transition: none;
 }
 .wms-rack.is-highlighted {
   border: 2.5px solid #ea580c;
   box-shadow: 0 0 0 5px rgba(234, 88, 12, .28), 0 8px 24px rgba(234, 88, 12, .2);
-  z-index: 5;
+  z-index: 12;
 }
 
 .wms-rack-header {

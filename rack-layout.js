@@ -3,8 +3,12 @@
 
   const STORAGE_KEY = "yarn-check-lc-rack-layout:v2";
   const LEGACY_STORAGE_KEY = "yarn-check-lc-rack-layout:v1";
-  const CANVAS_WIDTH = 1120;
-  const CANVAS_HEIGHT = 640;
+  const CANVAS_WIDTH = 1400;
+  const CANVAS_HEIGHT = 820;
+  const EDIT_MIN_WIDTH = 1800;
+  const EDIT_MIN_HEIGHT = 1100;
+  const GRID_SNAP = 10;
+  const RACK_GAP = 32;
   const MIN_RACK_WIDTH = 280;
   const MIN_RACK_HEIGHT = 180;
   const MIN_ZOOM = 0.45;
@@ -379,12 +383,111 @@
     if (dom.zoomLevelEl) dom.zoomLevelEl.textContent = Math.round(zoom * 100) + "%";
   }
 
+  function snapToGrid(value) {
+    return Math.round(value / GRID_SNAP) * GRID_SNAP;
+  }
+
+  function rectsOverlap(a, b, gap) {
+    const pad = gap || 0;
+    return !(
+      a.x + a.width + pad <= b.x ||
+      b.x + b.width + pad <= a.x ||
+      a.y + a.height + pad <= b.y ||
+      b.y + b.height + pad <= a.y
+    );
+  }
+
+  function findOpenSpot(width, height, preferredX, preferredY) {
+    const racks = activeLayout().racks || [];
+    const startX = snapToGrid(Math.max(40, preferredX || 40));
+    const startY = snapToGrid(Math.max(40, preferredY || 40));
+
+    function isFree(x, y) {
+      const candidate = { x: x, y: y, width: width, height: height };
+      return !racks.some(function (r) {
+        return rectsOverlap(candidate, r, RACK_GAP);
+      });
+    }
+
+    if (isFree(startX, startY)) return { x: startX, y: startY };
+
+    // Try a clean row/column scan across the open floor plan
+    const stepX = width + RACK_GAP;
+    const stepY = height + RACK_GAP;
+    const maxCols = 4;
+    for (let row = 0; row < 12; row += 1) {
+      for (let col = 0; col < maxCols; col += 1) {
+        const cx = snapToGrid(40 + col * stepX);
+        const cy = snapToGrid(40 + row * stepY);
+        if (isFree(cx, cy)) return { x: cx, y: cy };
+      }
+    }
+
+    // Fallback: place below all existing racks
+    let maxBottom = 40;
+    racks.forEach(function (r) {
+      maxBottom = Math.max(maxBottom, (r.y || 0) + (r.height || MIN_RACK_HEIGHT) + RACK_GAP);
+    });
+    return { x: 40, y: snapToGrid(maxBottom) };
+  }
+
+  function autoArrangeRacks() {
+    if (!editMode) return;
+    const racks = workingLayout.racks || [];
+    if (!racks.length) return;
+    pushUndoSnapshot();
+
+    const cols = racks.length <= 2 ? racks.length : (racks.length <= 6 ? 2 : 3);
+    const colGap = 56;
+    const rowGap = 48;
+    const marginX = 48;
+    const marginY = 48;
+
+    let maxW = MIN_RACK_WIDTH;
+    racks.forEach(function (r) {
+      maxW = Math.max(maxW, r.width || 480);
+    });
+
+    const rowHeights = [];
+    racks.forEach(function (r, idx) {
+      const row = Math.floor(idx / cols);
+      rowHeights[row] = Math.max(rowHeights[row] || 0, r.height || 236);
+    });
+
+    racks.forEach(function (r, idx) {
+      const row = Math.floor(idx / cols);
+      const col = idx % cols;
+      let y = marginY;
+      for (let prev = 0; prev < row; prev += 1) {
+        y += rowHeights[prev] + rowGap;
+      }
+      r.x = snapToGrid(marginX + col * (maxW + colGap));
+      r.y = snapToGrid(y);
+    });
+
+    if (workingLayout.entrance) {
+      let maxBottom = 0;
+      racks.forEach(function (r) {
+        maxBottom = Math.max(maxBottom, r.y + r.height);
+      });
+      const totalWidth = cols * maxW + (cols - 1) * colGap;
+      workingLayout.entrance.x = snapToGrid(marginX + Math.max(0, totalWidth / 2 - 70));
+      workingLayout.entrance.y = snapToGrid(maxBottom + 36);
+    }
+
+    setStatus("Auto-arranged " + racks.length + " racks with open space. Click Save Changes to persist.", "warn");
+    renderAll();
+    fitToScreen();
+  }
+
   function getCanvasBounds() {
-    let maxX = CANVAS_WIDTH;
-    let maxY = CANVAS_HEIGHT;
+    let maxX = editMode ? EDIT_MIN_WIDTH : CANVAS_WIDTH;
+    let maxY = editMode ? EDIT_MIN_HEIGHT : CANVAS_HEIGHT;
+    const padRight = editMode ? 520 : 80;
+    const padBottom = editMode ? 380 : 90;
     (activeLayout().racks || []).forEach(function (rack) {
-      maxX = Math.max(maxX, (rack.x || 0) + (rack.width || MIN_RACK_WIDTH) + 48);
-      maxY = Math.max(maxY, (rack.y || 0) + (rack.height || MIN_RACK_HEIGHT) + 64);
+      maxX = Math.max(maxX, (rack.x || 0) + (rack.width || MIN_RACK_WIDTH) + padRight);
+      maxY = Math.max(maxY, (rack.y || 0) + (rack.height || MIN_RACK_HEIGHT) + padBottom);
     });
     return { width: maxX, height: maxY };
   }
@@ -468,25 +571,29 @@
 
     selectedRackId = rack.id;
     activeInteraction = { pointerId: event.pointerId, mode: mode };
+    if (rackEl) rackEl.classList.add("is-dragging");
 
     function onMove(ev) {
       if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
-      const dx = Math.round((ev.clientX - startX) / zoom);
-      const dy = Math.round((ev.clientY - startY) / zoom);
+      const dx = (ev.clientX - startX) / zoom;
+      const dy = (ev.clientY - startY) / zoom;
       if (!snapshotTaken && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
         pushUndoSnapshot();
         snapshotTaken = true;
       }
       if (mode === "move") {
-        rack.x = Math.max(12, initX + dx);
-        rack.y = Math.max(12, initY + dy);
+        rack.x = Math.max(12, snapToGrid(initX + dx));
+        rack.y = Math.max(12, snapToGrid(initY + dy));
         if (rackEl) {
           rackEl.style.left = rack.x + "px";
           rackEl.style.top = rack.y + "px";
         }
+        const bounds = getCanvasBounds();
+        dom.canvas.style.width = bounds.width + "px";
+        dom.canvas.style.height = bounds.height + "px";
       } else if (mode === "resize") {
-        rack.width = Math.max(MIN_RACK_WIDTH, initW + dx);
-        rack.height = Math.max(MIN_RACK_HEIGHT, initH + dy);
+        rack.width = Math.max(MIN_RACK_WIDTH, snapToGrid(initW + dx));
+        rack.height = Math.max(MIN_RACK_HEIGHT, snapToGrid(initH + dy));
         if (rackEl) {
           rackEl.style.width = rack.width + "px";
           rackEl.style.height = rack.height + "px";
@@ -499,6 +606,7 @@
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      if (rackEl) rackEl.classList.remove("is-dragging");
       activeInteraction = null;
       if (snapshotTaken) {
         setStatus((mode === "move" ? "Moved " : "Resized ") + rack.number + ". Click Save Changes to persist.", "warn");
@@ -1173,16 +1281,18 @@
     pushUndoSnapshot();
     const n = getNextRackNumber();
     const numStr = "RACK " + pad2(n);
-    const offset = (workingLayout.racks.length % 5) * 32;
+    const width = 460;
+    const height = 236;
+    const spot = findOpenSpot(width, height, 40, 40);
     const rack = {
       id: ensureUniqueRackId(workingLayout.racks, "rack-" + pad2(n)),
       number: numStr,
       name: "New Rack " + pad2(n),
       description: "",
-      x: 80 + offset,
-      y: 80 + offset,
-      width: 460,
-      height: 236,
+      x: spot.x,
+      y: spot.y,
+      width: width,
+      height: height,
       floors: [
         { id: createId("fl"), number: "F3", name: "3rd Floor", codes: [], attention: false },
         { id: createId("fl"), number: "F2", name: "2nd Floor", codes: [], attention: false },
@@ -1192,8 +1302,8 @@
     workingLayout.racks.push(rack);
     selectedRackId = rack.id;
     selectedFloorId = null;
-    centerOnRack(rack.id, Math.min(zoom, 1));
-    setStatus("Added " + rack.number + ". Click Save Changes to persist.", "warn");
+    centerOnRack(rack.id, Math.min(zoom, 0.85));
+    setStatus("Added " + rack.number + " in an open space. Click Save Changes to persist.", "warn");
     renderAll();
   }
 
@@ -1207,8 +1317,16 @@
     copy.id = ensureUniqueRackId(workingLayout.racks, "rack-" + pad2(n));
     copy.number = "RACK " + pad2(n);
     copy.name = (source.name || source.number) + " Copy";
-    copy.x = (source.x || 40) + 36;
-    copy.y = (source.y || 44) + 36;
+    const width = source.width || 460;
+    const height = source.height || 236;
+    const spot = findOpenSpot(
+      width,
+      height,
+      (source.x || 40) + width + RACK_GAP,
+      source.y || 40
+    );
+    copy.x = spot.x;
+    copy.y = spot.y;
     copy.floors = (copy.floors || []).map(function (f) {
       return {
         id: createId("fl"),
@@ -1221,8 +1339,8 @@
     workingLayout.racks.push(copy);
     selectedRackId = copy.id;
     selectedFloorId = null;
-    centerOnRack(copy.id, Math.min(zoom, 1));
-    setStatus("Duplicated " + source.number + " as " + copy.number + ". Click Save Changes to persist.", "warn");
+    centerOnRack(copy.id, Math.min(zoom, 0.85));
+    setStatus("Duplicated " + source.number + " as " + copy.number + " in an open space. Click Save Changes to persist.", "warn");
     renderAll();
   }
 
@@ -1427,6 +1545,7 @@
       addBtn: document.getElementById("rack-add-btn"),
       duplicateBtn: document.getElementById("rack-duplicate-btn"),
       deleteBtn: document.getElementById("rack-delete-btn"),
+      autoArrangeBtn: document.getElementById("wms-auto-arrange-btn"),
       undoBtn: document.getElementById("wms-undo-btn"),
       redoBtn: document.getElementById("wms-redo-btn"),
       saveBtn: document.getElementById("rack-save-btn"),
@@ -1463,6 +1582,7 @@
     dom.addBtn.addEventListener("click", addRack);
     dom.duplicateBtn.addEventListener("click", duplicateRack);
     dom.deleteBtn.addEventListener("click", deleteRack);
+    if (dom.autoArrangeBtn) dom.autoArrangeBtn.addEventListener("click", autoArrangeRacks);
     dom.undoBtn.addEventListener("click", undo);
     dom.redoBtn.addEventListener("click", redo);
     dom.saveBtn.addEventListener("click", saveChanges);
