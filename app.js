@@ -29,6 +29,24 @@
   const cameraPreview = document.getElementById("camera-preview");
   const capturedPhoto = document.getElementById("captured-photo");
   const handwritingGuide = document.getElementById("handwriting-guide");
+  const ocrOverlay = document.getElementById("ocr-overlay");
+  const cameraLiveQuality = document.getElementById("camera-live-quality");
+  const toggleTorchButton = document.getElementById("toggle-torch");
+  const toggleOcrLangButton = document.getElementById("toggle-ocr-lang");
+  const toggleAutoCaptureButton = document.getElementById("toggle-auto-capture");
+  const ocrModeButtons = Array.from(document.querySelectorAll("[data-ocr-mode]"));
+  const ocrProcessingIndicator = document.getElementById("ocr-processing-indicator");
+  const ocrProcessingText = document.getElementById("ocr-processing-text");
+  const ocrReviewPanel = document.getElementById("ocr-review-panel");
+  const ocrEngineBadge = document.getElementById("ocr-engine-badge");
+  const ocrConfidenceBadge = document.getElementById("ocr-confidence-badge");
+  const ocrTimeBadge = document.getElementById("ocr-time-badge");
+  const ocrRetryHandwritingBtn = document.getElementById("ocr-retry-handwriting");
+  const ocrOriginalWrap = document.getElementById("ocr-original-wrap");
+  const ocrOriginalText = document.getElementById("ocr-original-text");
+  const ocrWarningsList = document.getElementById("ocr-warnings");
+  const ocrSuggestionsWrap = document.getElementById("ocr-suggestions-wrap");
+  const ocrSuggestions = document.getElementById("ocr-suggestions");
   const lookupForm = document.getElementById("lookup-form");
   const codeInput = document.getElementById("code-input");
   const resultsPanel = document.getElementById("results-panel");
@@ -48,9 +66,16 @@
   let cameraStream = null;
   let cameraStarting = false;
   let handlingCapture = false;
-  let ocrWorker = null;
-  let handwritingReader = null;
   let photoUrl = null;
+  let lastCapturedCanvas = null;
+  let liveMonitorTimer = null;
+  let lastFrameSig = null;
+  let lastCapturedHash = null;
+  let stableSinceMs = 0;
+  let torchEnabled = false;
+  let ocrMode = window.YarnOcrEngine ? window.YarnOcrEngine.getConfig().mode : "auto";
+  let ocrLang = window.YarnOcrEngine ? window.YarnOcrEngine.getConfig().lang : "eng";
+  let autoCaptureEnabled = window.YarnOcrEngine ? window.YarnOcrEngine.getConfig().autoCapture : true;
 
   function setStatus(element, message, isError) {
     element.textContent = message;
@@ -1343,10 +1368,316 @@
     lookup(codeInput.value);
   });
 
+  function stopLiveMonitor() {
+    if (liveMonitorTimer) {
+      clearInterval(liveMonitorTimer);
+      liveMonitorTimer = null;
+    }
+    lastFrameSig = null;
+    stableSinceMs = 0;
+    if (handwritingGuide) handwritingGuide.classList.remove("is-ready");
+    if (cameraLiveQuality) cameraLiveQuality.hidden = true;
+    clearOcrOverlay();
+  }
+
+  function clearOcrOverlay() {
+    if (!ocrOverlay) return;
+    const ctx = ocrOverlay.getContext("2d");
+    if (ctx) ctx.clearRect(0, 0, ocrOverlay.width, ocrOverlay.height);
+  }
+
+  function drawOverlayBoxes(boxes, guideRect, previewRect, isReady) {
+    if (!ocrOverlay || !previewRect.width || !previewRect.height) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.round(previewRect.width * dpr);
+    const targetH = Math.round(previewRect.height * dpr);
+    if (ocrOverlay.width !== targetW || ocrOverlay.height !== targetH) {
+      ocrOverlay.width = targetW;
+      ocrOverlay.height = targetH;
+    }
+    const ctx = ocrOverlay.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, targetW, targetH);
+    if (!boxes || !boxes.length) return;
+
+    const gx = (guideRect.left - previewRect.left) * dpr;
+    const gy = (guideRect.top - previewRect.top) * dpr;
+    const gw = guideRect.width * dpr;
+    const gh = guideRect.height * dpr;
+
+    ctx.strokeStyle = isReady ? "rgba(74, 222, 128, 0.92)" : "rgba(250, 204, 21, 0.85)";
+    ctx.fillStyle = isReady ? "rgba(74, 222, 128, 0.14)" : "rgba(250, 204, 21, 0.1)";
+    ctx.lineWidth = 2 * dpr;
+
+    boxes.forEach(function (box) {
+      const bx = gx + box.x * gw;
+      const by = gy + box.y * gh;
+      const bw = box.width * gw;
+      const bh = box.height * gh;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
+    });
+  }
+
+  function setQualityBanner(label, state) {
+    if (!cameraLiveQuality) return;
+    cameraLiveQuality.textContent = label;
+    cameraLiveQuality.className = "scanner-quality scanner-quality--" + (state || "idle");
+    cameraLiveQuality.hidden = false;
+    if (handwritingGuide) {
+      handwritingGuide.classList.toggle("is-ready", state === "ready");
+    }
+  }
+
+  function syncScannerControlsUi() {
+    ocrModeButtons.forEach(function (btn) {
+      const isActive = btn.dataset.ocrMode === ocrMode;
+      btn.classList.toggle("is-active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    });
+    if (toggleOcrLangButton) {
+      const isVi = ocrLang === "eng+vie";
+      toggleOcrLangButton.textContent = isVi ? "EN+VI" : "EN";
+      toggleOcrLangButton.classList.toggle("is-active", isVi);
+      toggleOcrLangButton.setAttribute("aria-pressed", String(isVi));
+    }
+    if (toggleAutoCaptureButton) {
+      toggleAutoCaptureButton.classList.toggle("is-active", autoCaptureEnabled);
+      toggleAutoCaptureButton.setAttribute("aria-pressed", String(autoCaptureEnabled));
+    }
+  }
+
+  ocrModeButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ocrMode = btn.dataset.ocrMode || "auto";
+      if (window.YarnOcrEngine) window.YarnOcrEngine.saveConfig({ mode: ocrMode });
+      syncScannerControlsUi();
+    });
+  });
+
+  if (toggleOcrLangButton) {
+    toggleOcrLangButton.addEventListener("click", function () {
+      ocrLang = ocrLang === "eng+vie" ? "eng" : "eng+vie";
+      if (window.YarnOcrEngine) window.YarnOcrEngine.saveConfig({ lang: ocrLang });
+      syncScannerControlsUi();
+    });
+  }
+
+  if (toggleAutoCaptureButton) {
+    toggleAutoCaptureButton.addEventListener("click", function () {
+      autoCaptureEnabled = !autoCaptureEnabled;
+      stableSinceMs = 0;
+      if (window.YarnOcrEngine) window.YarnOcrEngine.saveConfig({ autoCapture: autoCaptureEnabled });
+      syncScannerControlsUi();
+    });
+  }
+
+  async function updateTorchAvailability() {
+    if (!toggleTorchButton || !cameraStream) return;
+    const track = cameraStream.getVideoTracks()[0];
+    if (!track || typeof track.getCapabilities !== "function") {
+      toggleTorchButton.hidden = true;
+      return;
+    }
+    try {
+      const caps = track.getCapabilities();
+      toggleTorchButton.hidden = !caps || !caps.torch;
+      torchEnabled = false;
+      toggleTorchButton.classList.remove("is-active");
+      toggleTorchButton.setAttribute("aria-pressed", "false");
+    } catch (e) {
+      toggleTorchButton.hidden = true;
+    }
+  }
+
+  if (toggleTorchButton) {
+    toggleTorchButton.addEventListener("click", async function () {
+      if (!cameraStream) return;
+      const track = cameraStream.getVideoTracks()[0];
+      if (!track || typeof track.applyConstraints !== "function") return;
+      try {
+        torchEnabled = !torchEnabled;
+        await track.applyConstraints({ advanced: [{ torch: torchEnabled }] });
+        toggleTorchButton.classList.toggle("is-active", torchEnabled);
+        toggleTorchButton.setAttribute("aria-pressed", String(torchEnabled));
+      } catch (e) {
+        torchEnabled = false;
+        toggleTorchButton.classList.remove("is-active");
+        setStatus(cameraStatus, "Flashlight is not supported on this device/browser.", true);
+      }
+    });
+  }
+
+  syncScannerControlsUi();
+
+  function startLiveMonitor() {
+    stopLiveMonitor();
+    if (!window.YarnOcrPreprocess) return;
+    const prep = window.YarnOcrPreprocess;
+
+    liveMonitorTimer = setInterval(function () {
+      if (!cameraStream || handlingCapture || cameraStarting || !cameraPreview.videoWidth) return;
+      let frame = null;
+      try {
+        frame = captureFrame();
+      } catch (e) {
+        return;
+      }
+
+      const previewRect = cameraPreview.getBoundingClientRect();
+      const guideRect = handwritingGuide.getBoundingClientRect();
+      const metrics = prep.computeFrameMetrics(frame);
+      const boxes = prep.detectPreviewBoxes(frame);
+      drawOverlayBoxes(boxes, guideRect, previewRect, metrics.isReadable);
+
+      const sig = prep.frameSignature(frame);
+      const diff = prep.signatureDiff(sig, lastFrameSig);
+      lastFrameSig = sig;
+      const isSteady = diff < 6.5;
+
+      if (!metrics.isReadable) {
+        stableSinceMs = 0;
+        setQualityBanner(metrics.qualityLabel, metrics.status);
+        return;
+      }
+
+      if (!isSteady) {
+        stableSinceMs = 0;
+        setQualityBanner("Hold steady…", "warn");
+        return;
+      }
+
+      const now = Date.now();
+      if (!stableSinceMs) stableSinceMs = now;
+      const heldMs = now - stableSinceMs;
+
+      if (autoCaptureEnabled && workbook && records.length) {
+        const frameHash = prep.computeFrameHash(frame);
+        const isDuplicate = lastCapturedHash && prep.hammingDistance(frameHash, lastCapturedHash) <= 4;
+        if (isDuplicate) {
+          setQualityBanner("Same label — move to next or tap shutter", "idle");
+          return;
+        }
+        if (heldMs >= 900) {
+          stableSinceMs = 0;
+          lastCapturedHash = frameHash;
+          setQualityBanner("Capturing…", "ready");
+          runCaptureAndRecognize(frame);
+          return;
+        }
+        const pct = Math.min(100, Math.round((heldMs / 900) * 100));
+        setQualityBanner("Text detected — auto-capture " + pct + "%", "ready");
+      } else {
+        setQualityBanner("Readable text detected — tap shutter", "ready");
+      }
+    }, 260);
+  }
+
+  function showProcessing(message) {
+    if (!ocrProcessingIndicator) return;
+    ocrProcessingText.textContent = message || "Processing image…";
+    ocrProcessingIndicator.hidden = false;
+  }
+
+  function hideProcessing() {
+    if (!ocrProcessingIndicator) return;
+    ocrProcessingIndicator.hidden = true;
+  }
+
+  function clearReviewPanel() {
+    if (!ocrReviewPanel) return;
+    ocrReviewPanel.hidden = true;
+    if (ocrWarningsList) ocrWarningsList.replaceChildren();
+    if (ocrSuggestions) ocrSuggestions.replaceChildren();
+    if (ocrOriginalWrap) ocrOriginalWrap.hidden = true;
+    if (ocrWarningsList) ocrWarningsList.hidden = true;
+    if (ocrSuggestionsWrap) ocrSuggestionsWrap.hidden = true;
+  }
+
+  function renderReviewPanel(result) {
+    if (!ocrReviewPanel || !result) return;
+    const analysis = result.analysis || {};
+
+    if (ocrEngineBadge) {
+      const badgeClass = result.sourceType === "handwritten"
+        ? "ocr-badge--handwritten"
+        : (result.engineLabel && result.engineLabel.includes("Cloud") ? "ocr-badge--cloud" : "ocr-badge--printed");
+      ocrEngineBadge.className = "ocr-badge " + badgeClass;
+      ocrEngineBadge.textContent = result.engineLabel || "OCR";
+    }
+    if (ocrConfidenceBadge) {
+      if (analysis.confidence != null && analysis.confidence > 0) {
+        ocrConfidenceBadge.textContent = analysis.confidence + "% conf";
+        ocrConfidenceBadge.hidden = false;
+      } else {
+        ocrConfidenceBadge.hidden = true;
+      }
+    }
+    if (ocrTimeBadge) {
+      if (result.durationMs != null) {
+        ocrTimeBadge.textContent = (result.durationMs / 1000).toFixed(2) + "s";
+        ocrTimeBadge.hidden = false;
+      } else {
+        ocrTimeBadge.hidden = true;
+      }
+    }
+    if (ocrOriginalWrap && ocrOriginalText) {
+      if (analysis.originalText) {
+        ocrOriginalText.textContent = analysis.originalText;
+        ocrOriginalWrap.hidden = false;
+      } else {
+        ocrOriginalWrap.hidden = true;
+      }
+    }
+    if (ocrWarningsList) {
+      ocrWarningsList.replaceChildren();
+      const warnings = analysis.warnings || [];
+      if (warnings.length) {
+        warnings.forEach(function (msg) {
+          const li = document.createElement("li");
+          li.textContent = msg;
+          ocrWarningsList.appendChild(li);
+        });
+        ocrWarningsList.hidden = false;
+      } else {
+        ocrWarningsList.hidden = true;
+      }
+    }
+    if (ocrSuggestionsWrap && ocrSuggestions) {
+      ocrSuggestions.replaceChildren();
+      const suggestions = analysis.suggestions || [];
+      if (suggestions.length) {
+        suggestions.forEach(function (item) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "ocr-suggestion-chip";
+          chip.textContent = item.code;
+          chip.title = "Replace with workbook match (from " + item.from + ")";
+          chip.addEventListener("click", function () {
+            codeInput.value = item.code;
+            lookup(item.code);
+            setStatus(cameraStatus, "Applied workbook suggestion: " + item.code, false);
+          });
+          ocrSuggestions.appendChild(chip);
+        });
+        ocrSuggestionsWrap.hidden = false;
+      } else {
+        ocrSuggestionsWrap.hidden = true;
+      }
+    }
+    if (ocrRetryHandwritingBtn) {
+      ocrRetryHandwritingBtn.hidden = !lastCapturedCanvas;
+    }
+    ocrReviewPanel.hidden = false;
+  }
+
   function stopCamera() {
+    stopLiveMonitor();
     if (cameraStream) cameraStream.getTracks().forEach(function (track) { track.stop(); });
     cameraStream = null;
     cameraPreview.srcObject = null;
+    torchEnabled = false;
+    if (toggleTorchButton) toggleTorchButton.hidden = true;
     handwritingGuide.hidden = true;
     reader.classList.remove("active");
     cameraPreview.hidden = false;
@@ -1420,138 +1751,14 @@
     return canvas;
   }
 
-  function handwritingLine(photo) {
-    const canvas = document.createElement("canvas");
-    canvas.width = photo.width;
-    canvas.height = Math.max(1, Math.round(photo.height * 0.44));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Could not prepare the handwriting image.");
-    context.drawImage(photo, 0, Math.round(photo.height * 0.28), photo.width, canvas.height,
-      0, 0, canvas.width, canvas.height);
-    return canvas;
-  }
-
-  function rotateCanvas180(source) {
-    const canvas = document.createElement("canvas");
-    canvas.width = source.width;
-    canvas.height = source.height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Could not rotate the captured image.");
-    context.translate(canvas.width, canvas.height);
-    context.rotate(Math.PI);
-    context.drawImage(source, 0, 0);
-    return canvas;
-  }
-
-  function prepareOcrCanvas(source, minWidth) {
-    const targetMin = minWidth || 900;
-    const scale = source.width < targetMin ? Math.min(3, targetMin / Math.max(1, source.width)) : 1;
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(source.width * scale));
-    canvas.height = Math.max(1, Math.round(source.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Could not prepare the OCR image.");
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(source, 0, 0, canvas.width, canvas.height);
-    return canvas;
-  }
-
-  function enhanceContrast(canvas) {
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Could not enhance the handwriting image.");
-    const image = context.getImageData(0, 0, canvas.width, canvas.height);
-    const histogram = new Uint32Array(256);
-    const pixels = image.data;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const gray = Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
-      histogram[gray] += 1;
-    }
-    const cutoff = Math.floor(canvas.width * canvas.height * 0.02);
-    let low = 0;
-    let high = 255;
-    let count = 0;
-    while (low < 255 && count + histogram[low] <= cutoff) count += histogram[low++];
-    count = 0;
-    while (high > low && count + histogram[high] <= cutoff) count += histogram[high--];
-    if (high <= low) return;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const gray = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
-      const adjusted = Math.max(0, Math.min(255, Math.round((gray - low) * 255 / (high - low))));
-      pixels[i] = adjusted;
-      pixels[i + 1] = adjusted;
-      pixels[i + 2] = adjusted;
-    }
-    context.putImageData(image, 0, 0);
-  }
-
   function clearPhoto() {
     capturedPhoto.hidden = true;
     capturedPhoto.removeAttribute("src");
     photoReader.classList.remove("active");
     if (photoUrl) URL.revokeObjectURL(photoUrl);
     photoUrl = null;
-  }
-
-  function extractItemCodes(text) {
-    const itemCodes = [];
-    const pattern = /\b[il1]t[ae]m\s*[:;.,]?\s*([a-z0-9]+(?:[ \t]*[-–—][ \t]*[a-z0-9]+)*)/gi;
-    let match;
-    while ((match = pattern.exec(text)) !== null) {
-      const cleaned = match[1].replace(/[ \t]*[-–—][ \t]*/g, "-").trim();
-      if (cleaned && /[0-9]/.test(cleaned)) {
-        itemCodes.push(cleaned);
-      }
-    }
-    return itemCodes;
-  }
-
-  function findDetectedCodes(text) {
-    const itemCodes = extractItemCodes(text);
-    const rawCandidates = text.match(/[a-z0-9]+(?:[ \t]*[-–—][ \t]*[a-z0-9]+)*/gi) || [];
-    const normalizedCandidates = rawCandidates.map(function (candidate) {
-      return candidate.replace(/[ \t]*[-–—][ \t]*/g, "-");
-    });
-    const yPrefixed = normalizedCandidates.filter(function (candidate) {
-      return /^y[a-z0-9-]*[0-9][a-z0-9-]*$/i.test(candidate);
-    });
-    return {
-      itemCodes: itemCodes,
-      yPrefixed: yPrefixed,
-      all: itemCodes.concat(yPrefixed, normalizedCandidates)
-    };
-  }
-
-  function pickPreferredUnmatchedCode(itemCodes, yPrefixedCodes, handwritingCandidates, allCandidates) {
-    function uniqueMap(list, filterFn) {
-      const map = new Map();
-      list.forEach(function (candidate) {
-        if (filterFn && !filterFn(candidate)) return;
-        const key = normalize(candidate);
-        if (!map.has(key)) map.set(key, candidate);
-      });
-      return map;
-    }
-
-    const itemY = uniqueMap(itemCodes, function (c) { return /^y/i.test(c); });
-    if (itemY.size === 1) return itemY.values().next().value;
-
-    const itemAny = uniqueMap(itemCodes);
-    if (itemAny.size === 1) return itemAny.values().next().value;
-
-    const yHyphen = uniqueMap(yPrefixedCodes, function (c) { return c.includes("-"); });
-    if (yHyphen.size === 1) return yHyphen.values().next().value;
-
-    const hwY = uniqueMap(handwritingCandidates, function (c) { return /^y/i.test(c); });
-    if (hwY.size === 1) return hwY.values().next().value;
-
-    const anyHyphen = uniqueMap(allCandidates, function (c) { return /[0-9]/.test(c) && c.includes("-"); });
-    if (anyHyphen.size === 1) return anyHyphen.values().next().value;
-
-    const hwAny = uniqueMap(handwritingCandidates);
-    if (hwAny.size === 1) return hwAny.values().next().value;
-
-    return "";
+    lastCapturedCanvas = null;
+    clearReviewPanel();
   }
 
   startCameraButton.addEventListener("click", async function () {
@@ -1566,12 +1773,18 @@
     clearPhoto();
     cameraPreview.hidden = false;
     startCameraButton.textContent = "Scan yarn code";
+    lastCapturedHash = null;
     setStatus(cameraStatus, "Starting camera…", false);
     try {
       cameraWindow.showModal();
       reader.classList.add("active");
       cameraStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          focusMode: { ideal: "continuous" }
+        },
         audio: false
       });
       cameraPreview.srcObject = cameraStream;
@@ -1582,7 +1795,9 @@
       handwritingGuide.hidden = false;
       updateGuide();
       requestAnimationFrame(updateGuide);
-      setStatus(cameraStatus, "Fit the yarn code inside the box, then tap the red button.", false);
+      await updateTorchAvailability();
+      startLiveMonitor();
+      setStatus(cameraStatus, "Fit the yarn code inside the box, then hold steady or tap the red button.", false);
       captureCameraButton.focus();
     } catch (error) {
       stopCamera();
@@ -1595,8 +1810,66 @@
     }
   });
 
-  captureCameraButton.addEventListener("click", async function () {
-    if (handlingCapture || !cameraStream) return;
+  async function processPhotoWithOcr(photo, forcedMode) {
+    if (!window.YarnOcrEngine) {
+      throw new Error("OCR engine module did not load.");
+    }
+    const modeToUse = forcedMode || ocrMode || "auto";
+    showProcessing("Preparing image for recognition…");
+    const result = await window.YarnOcrEngine.recognize(photo, {
+      mode: modeToUse,
+      lang: ocrLang,
+      records: records,
+      onStatus: function (msg) {
+        setStatus(cameraStatus, msg, false);
+        showProcessing(msg);
+      }
+    });
+    hideProcessing();
+
+    if (result.correctedCanvas) {
+      const correctedBlob = await canvasToBlob(result.correctedCanvas);
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      photoUrl = URL.createObjectURL(correctedBlob);
+      capturedPhoto.src = photoUrl;
+    }
+
+    renderReviewPanel(result);
+
+    if (result.matches.size > 1) {
+      setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(result.matches.values()).join(", ") + ". Retake the photo with one code or enter it manually.", true);
+      return;
+    }
+
+    const code = result.code;
+    if (!code) {
+      const errPrefix = result.errors.length ? result.errors.join(" ") + " Check your internet connection. " : "";
+      setStatus(cameraStatus, errPrefix + "No unique yarn code was found. Try Retry Handwriting, improve lighting, retake, or type the code manually.", true);
+      return;
+    }
+
+    codeInput.value = code;
+    lookup(code);
+    if (result.matches.size === 1) {
+      const orientationNote = result.orientation ? " (auto-rotated " + result.orientation + "°)" : "";
+      setStatus(
+        cameraStatus,
+        (result.errors.length ? result.errors.join(" ") + " " : "") + "Code detected via " + result.engineLabel + orientationNote + ". Verify against the label.",
+        result.errors.length > 0
+      );
+    } else {
+      const errPrefix = result.errors.length ? result.errors.join(" ") + " Check your internet connection. " : "";
+      setStatus(
+        cameraStatus,
+        errPrefix + "Detected code not found in the workbook. Check the suggestions below, retry handwriting, or edit it manually.",
+        true
+      );
+    }
+    if (!result.errors.length) resultsPanel.scrollIntoView({ block: "start", behavior: "auto" });
+  }
+
+  async function runCaptureAndRecognize(preCapturedCanvas) {
+    if (handlingCapture) return;
     if (!workbook || !records.length) {
       setStatus(fileStatus, "Load a workbook containing yarn codes before capturing.", true);
       setStatus(cameraStatus, "Stop the camera and load a workbook containing yarn codes before capturing.", true);
@@ -1608,10 +1881,15 @@
     stopCameraButton.disabled = true;
     fileInput.disabled = true;
     resultsPanel.hidden = true;
+    clearReviewPanel();
     codeInput.value = "";
     setStatus(cameraStatus, "Taking photo…", false);
     try {
-      const photo = captureFrame();
+      const photo = preCapturedCanvas || captureFrame();
+      lastCapturedCanvas = photo;
+      if (window.YarnOcrPreprocess) {
+        lastCapturedHash = window.YarnOcrPreprocess.computeFrameHash(photo);
+      }
       const image = await canvasToBlob(photo);
       stopCamera();
       photoUrl = URL.createObjectURL(image);
@@ -1620,168 +1898,51 @@
       cameraPreview.hidden = true;
       photoReader.classList.add("active");
       startCameraButton.textContent = "Retake photo";
-      const candidates = [];
-      const itemCandidates = [];
-      const yPrefixedCandidates = [];
-      const errors = [];
-      const handwritingCandidates = [];
-      let usedReversedOrientation = false;
 
-      function addText(text, joinCharacters) {
-        const extracted = findDetectedCodes(text);
-        itemCandidates.push.apply(itemCandidates, extracted.itemCodes);
-        yPrefixedCandidates.push.apply(yPrefixedCandidates, extracted.yPrefixed);
-        candidates.push.apply(candidates, extracted.all);
-        if (joinCharacters) {
-          const joined = text.trim().replace(/\s+/g, "").replace(/[–—]/g, "-");
-          if (/^[a-z0-9-]+$/i.test(joined) && /[0-9]/.test(joined)) {
-            handwritingCandidates.push(joined);
-            candidates.push(joined);
-            if (/^y/i.test(joined)) yPrefixedCandidates.push(joined);
-          }
-        }
-      }
-      function workbookMatches(sourceList) {
-        const list = sourceList || candidates;
-        const detected = new Set(list.map(normalize));
-        const matches = new Map();
-        records.forEach(function (record) {
-          const key = normalize(record.code);
-          if (detected.has(key)) matches.set(key, record.code);
-        });
-        return matches;
-      }
-      function findPriorityMatches() {
-        const itemYMatches = workbookMatches(itemCandidates.filter(function (c) { return /^y/i.test(c); }));
-        if (itemYMatches.size === 1) return itemYMatches;
-        const itemMatches = workbookMatches(itemCandidates);
-        if (itemMatches.size === 1) return itemMatches;
-        const yMatches = workbookMatches(yPrefixedCandidates);
-        if (yMatches.size === 1) return yMatches;
-        return workbookMatches(candidates);
-      }
-
-      async function runPrintedOcr(sourceCanvas) {
-        if (!window.Tesseract) throw new Error("Printed text recognition did not load.");
-        if (!ocrWorker) {
-          ocrWorker = await Tesseract.createWorker("eng");
-        }
-        const ocrCanvas = prepareOcrCanvas(sourceCanvas, 900);
-        const result = await ocrWorker.recognize(ocrCanvas);
-        return result && result.data ? result.data.text || "" : "";
-      }
-
-      async function showCorrectedPhoto(sourceCanvas) {
-        const correctedBlob = await canvasToBlob(sourceCanvas);
-        if (photoUrl) URL.revokeObjectURL(photoUrl);
-        photoUrl = URL.createObjectURL(correctedBlob);
-        capturedPhoto.src = photoUrl;
-      }
-
-      setStatus(cameraStatus, "Reading text from the photo…", false);
-      let rotatedPhoto = null;
-      let matches = new Map();
-      try {
-        // Fast path: normal orientation (0 deg)
-        const normalText = await runPrintedOcr(photo);
-        addText(normalText, false);
-        matches = findPriorityMatches();
-
-        // Reversed fallback: only try 180 deg when normal orientation yields no match
-        if (!matches.size) {
-          setStatus(cameraStatus, "Checking reversed label orientation…", false);
-          rotatedPhoto = rotateCanvas180(photo);
-          const reversedText = await runPrintedOcr(rotatedPhoto);
-          addText(reversedText, false);
-          const reversedMatches = findPriorityMatches();
-          if (reversedMatches.size) {
-            matches = reversedMatches;
-            usedReversedOrientation = true;
-            await showCorrectedPhoto(rotatedPhoto);
-          }
-        }
-      } catch (error) {
-        errors.push("Printed text recognition failed: " + (error && error.message ? error.message : String(error)));
-      }
-
-      if (!matches.size) {
-        setStatus(cameraStatus, "Checking handwriting… The first use may download a model of about 64 MB and take several minutes.", false);
-        try {
-          if (!handwritingReader) {
-            const transformers = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");
-            handwritingReader = await transformers.pipeline("image-to-text", "Xenova/trocr-small-handwritten", { dtype: "q8" });
-          }
-          const line = handwritingLine(photo);
-          const output = await handwritingReader(await canvasToBlob(line), { max_new_tokens: 64 });
-          addText(output[0].generated_text, true);
-          matches = findPriorityMatches();
-          if (!matches.size) {
-            setStatus(cameraStatus, "Checking handwriting with improved contrast…", false);
-            enhanceContrast(line);
-            const enhancedOutput = await handwritingReader(await canvasToBlob(line), { max_new_tokens: 64 });
-            addText(enhancedOutput[0].generated_text, true);
-            matches = findPriorityMatches();
-          }
-          if (!matches.size) {
-            setStatus(cameraStatus, "Checking reversed handwriting orientation…", false);
-            if (!rotatedPhoto) rotatedPhoto = rotateCanvas180(photo);
-            const reversedLine = handwritingLine(rotatedPhoto);
-            const revOutput = await handwritingReader(await canvasToBlob(reversedLine), { max_new_tokens: 64 });
-            addText(revOutput[0].generated_text, true);
-            matches = findPriorityMatches();
-            if (matches.size) {
-              usedReversedOrientation = true;
-              await showCorrectedPhoto(rotatedPhoto);
-            } else {
-              enhanceContrast(reversedLine);
-              const revEnhancedOutput = await handwritingReader(await canvasToBlob(reversedLine), { max_new_tokens: 64 });
-              addText(revEnhancedOutput[0].generated_text, true);
-              matches = findPriorityMatches();
-              if (matches.size) {
-                usedReversedOrientation = true;
-                await showCorrectedPhoto(rotatedPhoto);
-              }
-            }
-          }
-        } catch (error) {
-          errors.push("Handwriting recognition failed: " + (error && error.message ? error.message : String(error)));
-        }
-      }
-
-      if (matches.size > 1) {
-        setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(matches.values()).join(", ") + ". Retake the photo with one code or enter it manually.", true);
-        return;
-      }
-
-      const code = matches.size === 1
-        ? matches.values().next().value
-        : pickPreferredUnmatchedCode(itemCandidates, yPrefixedCandidates, handwritingCandidates, candidates);
-      if (!code) {
-        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "No unique yarn code was found. Move closer, improve lighting, and retake the photo, or enter the code manually.", true);
-        return;
-      }
-
-      codeInput.value = code;
-      lookup(code);
-      if (matches.size) {
-        const orientationNote = usedReversedOrientation ? " (reversed label auto-rotated)" : "";
-        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " " : "") + "Code detected" + orientationNote + ". Check it against the label.", errors.length > 0);
-      } else {
-        setStatus(cameraStatus, (errors.length ? errors.join(" ") + " Check your internet connection. " : "") + "Detected code not found in the workbook. Check the text and retake the photo or edit it manually.", true);
-      }
-      if (!errors.length) resultsPanel.scrollIntoView({ block: "start", behavior: "auto" });
+      await processPhotoWithOcr(photo, ocrMode);
     } catch (error) {
+      hideProcessing();
       const message = error && error.message ? error.message : String(error);
-      stopCamera();
+      if (cameraStream) stopCamera();
       setStatus(cameraStatus, "Could not read the label text. " + message + " Retake the photo or enter the code manually.", true);
     } finally {
       handlingCapture = false;
+      hideProcessing();
       startCameraButton.disabled = false;
       captureCameraButton.disabled = false;
       stopCameraButton.disabled = false;
       fileInput.disabled = false;
     }
+  }
+
+  captureCameraButton.addEventListener("click", function () {
+    if (!cameraStream) return;
+    runCaptureAndRecognize(null);
   });
+
+  if (ocrRetryHandwritingBtn) {
+    ocrRetryHandwritingBtn.addEventListener("click", async function () {
+      if (handlingCapture || !lastCapturedCanvas) return;
+      if (!workbook || !records.length) {
+        setStatus(fileStatus, "Load a workbook before retrying recognition.", true);
+        return;
+      }
+      handlingCapture = true;
+      ocrRetryHandwritingBtn.disabled = true;
+      startCameraButton.disabled = true;
+      try {
+        await processPhotoWithOcr(lastCapturedCanvas, "handwriting");
+      } catch (error) {
+        const message = error && error.message ? error.message : String(error);
+        setStatus(cameraStatus, "Handwriting retry failed: " + message, true);
+      } finally {
+        handlingCapture = false;
+        hideProcessing();
+        ocrRetryHandwritingBtn.disabled = false;
+        startCameraButton.disabled = false;
+      }
+    });
+  }
 
   stopCameraButton.addEventListener("click", function () {
     stopCamera();

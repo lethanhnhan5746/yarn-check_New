@@ -44,4 +44,54 @@ Worksheet name matching ignores capitalization and spaces. For codes with leadin
 - Handwriting recognition downloads a roughly 64 MB model the first time it is needed and can be slow on some phones. It works best with a clear, single handwritten line; recognition of codes may be imperfect.
 - OCR can misread characters. Always verify the detected code against the label; if multiple workbook codes are detected, capture a single code or enter it manually.
 - Files stay on the device; there is no server-side lookup or data upload.
-- The OCR libraries and Excel parser are loaded from public CDNs. Printed OCR downloads English language data; handwriting recognition downloads a model from Hugging Face. Internet access is required for these downloads.
+- The OCR libraries and Excel parser are loaded from public CDNs. Printed OCR downloads English language data (`eng`, or `eng+vie` when Vietnamese mode is toggled); handwriting recognition downloads a model from Hugging Face. Internet access is required for these downloads.
+
+## OCR & Handwriting Architecture
+
+The camera recognition pipeline is modular and keeps all existing workbook lookup, stock editing, and rack layout behavior unchanged:
+
+- **`ocr-preprocess.js`** (`window.YarnOcrPreprocess`): Client-side Canvas 2D preprocessing and live camera analysis — sharpness (Laplacian variance), brightness/glare detection, motion stability, perceptual hash (`dHash`) duplicate-frame skipping, real-time text-region bounding boxes, projection-based skew correction (deskew), illumination flattening (shadow/glare removal), 3×3 median denoising, unsharp masking, Bradley adaptive thresholding, stroke thickening for faint pen/pencil, and automatic horizontal text-line detection.
+- **`ocr-validation.js`** (`window.YarnOcrValidation`): Always preserves the original OCR text, detects low confidence and visually confusable characters (`O↔0`, `I/l↔1`, `S↔5`, `B↔8`, `Z↔2`, `G↔6`), never silently modifies critical codes/numbers, and suggests clickable exact matches found in the loaded Excel workbook.
+- **`ocr-engine.js`** (`window.YarnOcrEngine`): Swappable engine manager combining:
+  1. **Tesseract.js v5 (local, primary printed engine):** Zero server cost, offline-friendly after first load, supports `EN` (fast yarn codes) and `EN+VI` (Vietnamese diacritics), PSM tuning, word confidence scores, and automatic 0° → adaptive threshold → 180° → 90°/270° orientation fallback.
+  2. **TrOCR via Transformers.js (local handwriting AI fallback):** Uses `Xenova/trocr-small-handwritten` (q8, ~64 MB, first use only) across smart-detected ink line bands with both enhanced grayscale and thickened adaptive-threshold variants, plus 180° fallback.
+  3. **Optional Cloud AI OCR Proxy (`cloud-config.js` → `ocr.proxyUrl`):** Ready to connect to a secure backend endpoint (e.g. Supabase Edge Function, Node/Express, or Python FastAPI) wrapping **Google Cloud Vision**, **Azure AI Vision (Read API v4)**, **PaddleOCR**, or multimodal Vision AI (Gemini/OpenAI) for difficult/irregular handwriting, forms, tables, and Vietnamese handwriting.
+
+### Technology Evaluation Summary
+
+| Engine | Printed Accuracy | Handwriting | Vietnamese | Speed | Cost | Browser Fit |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Tesseract.js v5** *(Selected primary local)* | Good (high with preprocessing) | Weak | Good (`eng+vie`) | Fast (0.4–1.5s) | Free | Native WASM, static host |
+| **TrOCR q8 (Transformers.js)** *(Selected local HW fallback)* | Good on single line | Moderate–Good (single line) | Limited | Moderate (2–8s after cached) | Free | Native Web/WASM, ~64 MB download |
+| **Google Cloud Vision** *(Optional cloud proxy)* | Excellent | Excellent (incl. pen/pencil, forms) | Excellent | Fast (0.4–1.2s) | Free 1k/mo, then ~$1.50/1k | Requires backend proxy |
+| **Azure AI Vision Read v4** *(Optional cloud proxy)* | Excellent | Excellent | Excellent | Fast (0.4–1.2s) | Free 5k/mo, then ~$1.00/1k | Requires backend proxy |
+| **PaddleOCR** *(Optional backend)* | Excellent | Good | Very good | Fast on GPU/CPU server | Free (self-hosted) | Heavy in-browser; best on server |
+| **Google ML Kit** *(Rejected for web)* | Excellent | Limited | Good | Very fast | Free | Native Android/iOS SDK only |
+
+### Optional Cloud AI Proxy Configuration (No API Keys in Browser)
+
+To enable **Google Cloud Vision**, **Azure AI Vision**, or another backend AI engine for irregular handwritten text and forms:
+
+1. Deploy a small HTTPS backend endpoint (for example, a Supabase Edge Function) that holds your API key securely in server environment variables (`GOOGLE_VISION_API_KEY`, `AZURE_VISION_KEY`, etc.).
+2. Configure `ocr.proxyUrl` in `cloud-config.js` (never add API keys to `cloud-config.js`):
+   ```js
+   ocr: {
+     proxyUrl: "https://your-project.supabase.co/functions/v1/ocr-proxy",
+     provider: "google-vision", // "google-vision" | "azure-vision" | "paddleocr" | "openai-vision"
+     mode: "auto",              // "auto" | "printed" | "handwriting" | "cloud"
+     lang: "eng",               // "eng" | "eng+vie"
+     handwritingModel: "Xenova/trocr-small-handwritten"
+   }
+   ```
+3. Expected proxy contract:
+   - **Request (`POST` JSON):** `{ "image": "data:image/jpeg;base64,...", "provider": "google-vision", "language": "eng", "mode": "auto" }`
+   - **Response (`200` JSON):** `{ "text": "Y0120004-CU7083A", "confidence": 96, "sourceType": "handwritten", "provider": "google-vision" }`
+4. If the proxy is blank, unreachable, or times out, the app automatically falls back to local Tesseract.js + TrOCR recognition.
+
+### Camera Controls & Tips
+
+- **Auto / Printed / Handwriting:** Use **Auto** for normal labels (fastest printed OCR with automatic handwriting fallback), **Printed** to skip handwriting download, or **Handwriting** to run handwriting AI immediately.
+- **EN / EN+VI:** Toggle **EN+VI** when scanning Vietnamese labels with diacritics.
+- **Auto-cap:** Automatically captures when text is sharp, well-lit, and steady for ~0.9 seconds, skipping unchanged frames. You can always tap the red shutter button manually.
+- **Light (Torch):** Appears on mobile devices whose camera supports a flashlight.
+- **Review & Retry:** After capture, the app preserves the **Original OCR** text, flags low-confidence or ambiguous characters, offers clickable workbook matches (never silently replacing codes), and lets you tap **Retry Handwriting** on the same photo without retaking it.

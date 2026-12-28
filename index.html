@@ -85,18 +85,56 @@
       <div id="photo-reader" class="reader">
         <img id="captured-photo" alt="Captured yarn label" hidden>
       </div>
+      <div id="ocr-review-panel" class="ocr-review-panel" hidden>
+        <div class="ocr-review-header">
+          <div class="ocr-review-badges">
+            <span id="ocr-engine-badge" class="ocr-badge ocr-badge--printed">Printed</span>
+            <span id="ocr-confidence-badge" class="ocr-badge ocr-badge--meta" hidden></span>
+            <span id="ocr-time-badge" class="ocr-badge ocr-badge--meta" hidden></span>
+          </div>
+          <button id="ocr-retry-handwriting" class="button ocr-mini-btn" type="button">Retry Handwriting</button>
+        </div>
+        <p id="ocr-original-wrap" class="ocr-original-text" hidden>
+          <span class="ocr-original-label">Original OCR:</span>
+          <code id="ocr-original-text"></code>
+        </p>
+        <ul id="ocr-warnings" class="ocr-warnings" hidden></ul>
+        <div id="ocr-suggestions-wrap" class="ocr-suggestions-wrap" hidden>
+          <span class="ocr-suggestions-label">Did you mean (from workbook):</span>
+          <div id="ocr-suggestions" class="ocr-suggestions"></div>
+        </div>
+      </div>
       <div class="scan-actions">
         <button id="start-camera" class="button button-primary" type="button">Scan yarn code</button>
+      </div>
+      <div id="ocr-processing-indicator" class="ocr-processing" role="status" hidden>
+        <span class="ocr-spinner" aria-hidden="true"></span>
+        <span id="ocr-processing-text">Processing image…</span>
       </div>
       <p id="camera-status" class="inline-status" role="status">Camera is off.</p>
       <dialog id="camera-window" class="camera-window" aria-labelledby="camera-title">
         <div class="scanner-topbar">
           <h3 id="camera-title">Scan yarn code</h3>
-          <button id="stop-camera" class="button scanner-close" type="button" aria-label="Close camera" hidden>Close</button>
+          <div class="scanner-topbar-actions">
+            <button id="toggle-torch" class="button scanner-chip" type="button" aria-pressed="false" hidden>Light</button>
+            <button id="stop-camera" class="button scanner-close" type="button" aria-label="Close camera" hidden>Close</button>
+          </div>
+        </div>
+        <div class="scanner-controls-bar" role="group" aria-label="OCR scan options">
+          <div class="scanner-mode-group" role="group" aria-label="Text mode">
+            <button class="scanner-pill is-active" type="button" data-ocr-mode="auto">Auto</button>
+            <button class="scanner-pill" type="button" data-ocr-mode="printed">Printed</button>
+            <button class="scanner-pill" type="button" data-ocr-mode="handwriting">Handwriting</button>
+          </div>
+          <div class="scanner-toggle-group">
+            <button id="toggle-ocr-lang" class="scanner-pill" type="button" title="Toggle English / Vietnamese diacritics">EN</button>
+            <button id="toggle-auto-capture" class="scanner-pill is-active" type="button" aria-pressed="true" title="Automatically capture when text is steady and clear">Auto-cap</button>
+          </div>
         </div>
         <div class="camera-stage">
           <div id="reader" class="reader">
             <video id="camera-preview" aria-label="Camera preview" autoplay playsinline webkit-playsinline x5-playsinline muted disablepictureinpicture disableremoteplayback></video>
+            <canvas id="ocr-overlay" class="ocr-overlay" aria-hidden="true"></canvas>
             <div id="handwriting-guide" class="handwriting-guide" aria-hidden="true" hidden>
               <span class="scanner-corner scanner-corner--tl"></span>
               <span class="scanner-corner scanner-corner--tr"></span>
@@ -108,6 +146,7 @@
           </div>
         </div>
         <div class="scanner-dock">
+          <p id="camera-live-quality" class="scanner-quality scanner-quality--idle" aria-live="polite" hidden>Align text inside box</p>
           <p id="camera-live-status" class="inline-status scanner-status" role="status">Starting camera…</p>
           <div class="scan-actions scan-actions--camera">
             <button id="capture-camera" class="button shutter-button" type="button" aria-label="Capture photo" title="Capture photo" hidden></button>
@@ -296,6 +335,9 @@
   </main>
 
   <script src="cloud-config.js"></script>
+  <script src="ocr-preprocess.js"></script>
+  <script src="ocr-validation.js"></script>
+  <script src="ocr-engine.js"></script>
   <script src="rack-sync.js"></script>
   <script src="rack-layout.js"></script>
   <script src="app.js"></script>
