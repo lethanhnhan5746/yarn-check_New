@@ -2,7 +2,44 @@
   "use strict";
 
   const SETTINGS_KEY = "yarn-check-cloud-settings:v1";
+  const SESSION_KEY = "yarn-check-edit-session:v1";
   const POLL_INTERVAL_MS = 30000;
+
+  function loadEditSession() {
+    try {
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.token || !parsed.expiresAt || !parsed.layoutId) return null;
+      if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
+        sessionStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+      return parsed;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveEditSession(layoutId, token, expiresAt) {
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        layoutId: layoutId,
+        token: token,
+        expiresAt: expiresAt
+      }));
+    } catch (error) {
+      // Ignore storage errors
+    }
+  }
+
+  function clearEditSession() {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch (error) {
+      // Ignore storage errors
+    }
+  }
 
   function normalizeSupabaseUrl(url) {
     return String(url || "").trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, "");
@@ -143,6 +180,50 @@
     }
   }
 
+  function getEditSession() {
+    const sess = loadEditSession();
+    if (!sess) return null;
+    if (sess.layoutId !== settings.layoutId) return null;
+    return sess;
+  }
+
+  function hasValidEditSession() {
+    return Boolean(getEditSession());
+  }
+
+  async function verifyEditPassword(password) {
+    if (!isConfigured()) {
+      return {
+        ok: false,
+        error: "Cloud Sync (Supabase) is not configured. Configure Supabase in Cloud Sync Settings to enable backend password authentication."
+      };
+    }
+    if (!isOnline()) {
+      return {
+        ok: false,
+        error: "Device is offline. An internet connection is required to verify your password."
+      };
+    }
+    try {
+      const sb = ensureClient();
+      const { data, error } = await sb.rpc("verify_layout_edit_password", {
+        p_layout_id: settings.layoutId,
+        p_password: String(password == null ? "" : password)
+      });
+      if (error) {
+        return { ok: false, error: error.message || "Authentication failed." };
+      }
+      if (!data || !data.ok || !data.token) {
+        return { ok: false, error: (data && data.error) || "Incorrect password." };
+      }
+      saveEditSession(settings.layoutId, data.token, data.expires_at);
+      return { ok: true, expiresAt: data.expires_at };
+    } catch (error) {
+      const msg = error && error.message ? error.message : String(error);
+      return { ok: false, error: msg };
+    }
+  }
+
   async function pushLayout(layoutData, expectedVersion) {
     if (!isConfigured()) {
       emitStatus("local");
@@ -153,6 +234,14 @@
       return { status: "offline", error: "Device is offline. Changes could not be saved to the cloud." };
     }
 
+    const editSession = getEditSession();
+    if (!editSession) {
+      return {
+        status: "unauthorized",
+        error: "Edit session expired or locked. Please authenticate with the Edit Layout password."
+      };
+    }
+
     emitStatus("saving");
     try {
       const sb = ensureClient();
@@ -160,82 +249,41 @@
         updatedBy: settings.userName
       });
 
-      // If no row exists yet on the server (expectedVersion is null/0), insert version 1
-      if (!expectedVersion || expectedVersion < 1) {
-        const { data: existing, error: checkError } = await sb
-          .from(settings.table)
-          .select("id, layout_json, version, updated_at, updated_by")
-          .eq("id", settings.layoutId)
-          .maybeSingle();
+      const { data, error } = await sb.rpc("save_layout_with_session", {
+        p_layout_id: settings.layoutId,
+        p_token: editSession.token,
+        p_layout_json: payload,
+        p_expected_version: expectedVersion || 0,
+        p_updated_by: settings.userName
+      });
 
-        if (checkError) {
-          emitStatus("error", checkError.message);
-          return { status: "error", error: checkError.message };
-        }
+      if (error) {
+        emitStatus("error", error.message);
+        return { status: "error", error: error.message };
+      }
 
-        if (existing) {
-          emitStatus("synced");
-          return { status: "conflict", serverRow: existing };
-        }
+      if (!data || data.status === "unauthorized") {
+        clearEditSession();
+        emitStatus("synced");
+        return {
+          status: "unauthorized",
+          error: (data && data.error) || "Edit session expired. Please sign in again."
+        };
+      }
 
-        const { data: inserted, error: insertError } = await sb
-          .from(settings.table)
-          .insert({
-            id: settings.layoutId,
-            layout_json: payload,
-            version: 1,
-            updated_by: settings.userName
-          })
-          .select("id, layout_json, version, updated_at, updated_by")
-          .single();
+      if (data.status === "conflict") {
+        emitStatus("synced");
+        return { status: "conflict", serverRow: data.serverRow || null };
+      }
 
-        if (insertError) {
-          // Concurrent insert conflict
-          if (insertError.code === "23505") {
-            const latest = await fetchRemoteLayout();
-            return { status: "conflict", serverRow: latest.row || null };
-          }
-          emitStatus("error", insertError.message);
-          return { status: "error", error: insertError.message };
-        }
-
+      if (data.status === "saved" && data.row) {
         lastSyncedAt = new Date().toISOString();
         emitStatus("synced");
-        return { status: "saved", row: inserted };
+        return { status: "saved", row: data.row };
       }
 
-      // Atomic optimistic concurrency update: succeeds only if server version matches expectedVersion
-      const nextVersion = expectedVersion + 1;
-      const { data: updatedRows, error: updateError } = await sb
-        .from(settings.table)
-        .update({
-          layout_json: payload,
-          version: nextVersion,
-          updated_by: settings.userName
-        })
-        .eq("id", settings.layoutId)
-        .eq("version", expectedVersion)
-        .select("id, layout_json, version, updated_at, updated_by");
-
-      if (updateError) {
-        emitStatus("error", updateError.message);
-        return { status: "error", error: updateError.message };
-      }
-
-      if (!updatedRows || updatedRows.length === 0) {
-        // Another device updated the layout before us — fetch latest without overwriting
-        const { data: serverRow } = await sb
-          .from(settings.table)
-          .select("id, layout_json, version, updated_at, updated_by")
-          .eq("id", settings.layoutId)
-          .maybeSingle();
-        emitStatus("synced");
-        return { status: "conflict", serverRow: serverRow || null };
-      }
-
-      lastSyncedAt = new Date().toISOString();
-      emitStatus("synced");
-      return { status: "saved", row: updatedRows[0] };
+      emitStatus("error", "Unexpected response while saving layout.");
+      return { status: "error", error: "Unexpected response while saving layout." };
     } catch (error) {
       const msg = error && error.message ? error.message : String(error);
       emitStatus(isOnline() ? "error" : "offline", msg);
@@ -293,6 +341,7 @@
     saveSettings(nextSettings);
     settings = loadSettings();
     client = null;
+    clearEditSession();
     stopSubscriptions();
     if (!isConfigured()) {
       emitStatus("local");
@@ -303,6 +352,7 @@
 
   function disconnect() {
     clearStoredSettings();
+    clearEditSession();
     settings = loadSettings();
     client = null;
     stopSubscriptions();
@@ -365,6 +415,10 @@
       };
     },
     fetchRemoteLayout: fetchRemoteLayout,
-    pushLayout: pushLayout
+    pushLayout: pushLayout,
+    verifyEditPassword: verifyEditPassword,
+    getEditSession: getEditSession,
+    hasValidEditSession: hasValidEditSession,
+    clearEditSession: clearEditSession
   };
 }());

@@ -13,6 +13,145 @@
   const MIN_RACK_HEIGHT = 180;
   const MIN_ZOOM = 0.45;
   const MAX_ZOOM = 2.0;
+  const LABEL_DRAG_THRESHOLD = 4;
+
+  function getCodePosition(floor, code) {
+    if (!floor || !floor.codePositions || typeof floor.codePositions !== "object") return null;
+    const pos = floor.codePositions[code];
+    if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+    return { x: pos.x, y: pos.y };
+  }
+
+  function setCodePosition(floor, code, pos) {
+    if (!floor) return;
+    if (!pos) {
+      if (floor.codePositions && typeof floor.codePositions === "object") {
+        delete floor.codePositions[code];
+        if (Object.keys(floor.codePositions).length === 0) {
+          delete floor.codePositions;
+        }
+      }
+      return;
+    }
+    if (!floor.codePositions || typeof floor.codePositions !== "object") {
+      floor.codePositions = {};
+    }
+    floor.codePositions[code] = {
+      x: Math.round(pos.x),
+      y: Math.round(pos.y)
+    };
+  }
+
+  function formatShortFloorRef(rack, floor) {
+    if (!rack || !floor) return "FLOOR";
+    const rMatch = String(rack.number || rack.name || "").match(/(\d+)/);
+    const rTag = rMatch ? "R" + rMatch[1] : String(rack.number || rack.name || "R").slice(0, 4);
+    const fMatch = String(floor.number || floor.name || "").match(/(\d+)/);
+    const fTag = floor.number || (fMatch ? "F" + fMatch[1] : String(floor.name || "F").slice(0, 3));
+    return rTag + "·" + fTag;
+  }
+
+  function normalizeLayoutLabels(layout) {
+    if (!layout || !Array.isArray(layout.racks)) return layout;
+    if (!Array.isArray(layout.labels)) {
+      layout.labels = [];
+    }
+
+    // Track which (rackId, floorId, code) pairs are already represented
+    const existingKeys = new Set();
+    const validRackMap = new Map();
+    layout.racks.forEach(function (rack) {
+      const floorSet = new Set();
+      (rack.floors || []).forEach(function (fl) { floorSet.add(fl.id); });
+      validRackMap.set(rack.id, floorSet);
+    });
+
+    layout.labels = layout.labels.filter(function (lbl) {
+      if (!lbl || !lbl.code) return false;
+      if (!lbl.id) lbl.id = createId("lbl");
+      lbl.code = String(lbl.code).trim().toUpperCase();
+      lbl.note = lbl.note ? String(lbl.note) : "";
+      if (lbl.zone !== "floor" && lbl.rackId && lbl.floorId) {
+        const floors = validRackMap.get(lbl.rackId);
+        if (floors && floors.has(lbl.floorId)) {
+          lbl.zone = "rack";
+          existingKeys.add(lbl.rackId + "::" + lbl.floorId + "::" + lbl.code);
+          return true;
+        }
+      }
+      // Re-home orphaned labels to the warehouse floor instead of silently deleting them
+      lbl.zone = "floor";
+      lbl.rackId = null;
+      lbl.floorId = null;
+      if (!Number.isFinite(lbl.x)) lbl.x = 40;
+      if (!Number.isFinite(lbl.y)) lbl.y = 40;
+      return true;
+    });
+
+    // Backfill any codes present in legacy racks[].floors[].codes
+    layout.racks.forEach(function (rack) {
+      (rack.floors || []).forEach(function (floor) {
+        (floor.codes || []).forEach(function (rawCode) {
+          const code = String(rawCode || "").trim().toUpperCase();
+          if (!code) return;
+          const key = rack.id + "::" + floor.id + "::" + code;
+          if (existingKeys.has(key)) return;
+          existingKeys.add(key);
+          const pos = getCodePosition(floor, rawCode) || getCodePosition(floor, code);
+          layout.labels.push({
+            id: createId("lbl"),
+            code: code,
+            note: "",
+            rackId: rack.id,
+            floorId: floor.id,
+            zone: "rack",
+            x: pos ? Math.round(pos.x) : null,
+            y: pos ? Math.round(pos.y) : null
+          });
+        });
+      });
+    });
+
+    return layout;
+  }
+
+  function syncFloorCodesFromLabels(layout) {
+    if (!layout || !Array.isArray(layout.racks)) return;
+    const labels = Array.isArray(layout.labels) ? layout.labels : [];
+    const byFloor = new Map();
+    labels.forEach(function (lbl) {
+      if (lbl.zone !== "rack" || !lbl.rackId || !lbl.floorId || !lbl.code) return;
+      const key = lbl.rackId + "::" + lbl.floorId;
+      if (!byFloor.has(key)) byFloor.set(key, []);
+      const list = byFloor.get(key);
+      if (!list.includes(lbl.code)) list.push(lbl.code);
+    });
+    layout.racks.forEach(function (rack) {
+      (rack.floors || []).forEach(function (floor) {
+        const key = rack.id + "::" + floor.id;
+        floor.codes = byFloor.has(key) ? byFloor.get(key) : [];
+      });
+    });
+  }
+
+  function getLabelsForFloor(layout, rackId, floorId) {
+    if (!layout || !Array.isArray(layout.labels)) return [];
+    return layout.labels.filter(function (lbl) {
+      return lbl.zone === "rack" && lbl.rackId === rackId && lbl.floorId === floorId;
+    });
+  }
+
+  function getWarehouseFloorLabels(layout) {
+    if (!layout || !Array.isArray(layout.labels)) return [];
+    return layout.labels.filter(function (lbl) {
+      return lbl.zone === "floor";
+    });
+  }
+
+  function findLabelById(layout, labelId) {
+    if (!layout || !Array.isArray(layout.labels) || !labelId) return null;
+    return layout.labels.find(function (lbl) { return lbl.id === labelId; }) || null;
+  }
 
   function createId(prefix) {
     return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
@@ -214,7 +353,8 @@
       .replace(/"/g, "&quot;");
   }
 
-  let savedLayout = loadStoredLayout();
+  let savedLayout = normalizeLayoutLabels(loadStoredLayout());
+  syncFloorCodesFromLabels(savedLayout);
   let workingLayout = cloneData(savedLayout);
   let editMode = false;
   let hasUnsavedChanges = false;
@@ -224,6 +364,9 @@
   let cloudVersion = Number.isFinite(savedLayout.cloudVersion) ? savedLayout.cloudVersion : 0;
   let lastModifiedBy = savedLayout.updatedBy || "";
   let pendingConflictRow = null;
+  let sessionExpiryTimer = null;
+  let contextMenuLabelId = null;
+  let editingLabelId = null;
 
   let selectedRackId = null;
   let selectedFloorId = null;
@@ -245,25 +388,49 @@
 
   function rebuildCodeIndex() {
     const index = new Map();
-    (savedLayout.racks || []).forEach(function (rack) {
-      (rack.floors || []).forEach(function (floor) {
-        (floor.codes || []).forEach(function (assigned) {
-          const mainCode = extractMainYarnCode(assigned);
-          if (!mainCode) return;
-          if (!index.has(mainCode)) index.set(mainCode, []);
-          index.get(mainCode).push({
-            rackId: rack.id,
-            rackNumber: rack.number || rack.name,
-            rackName: rack.name || rack.number,
-            floorId: floor.id,
-            floorNumber: floor.number || "",
-            floorName: floor.name || "",
-            assignedCode: assigned,
-            mainCode: mainCode,
-            occupied: true,
-            attention: Boolean(floor.attention)
-          });
+    const rackMap = new Map();
+    (savedLayout.racks || []).forEach(function (r) { rackMap.set(r.id, r); });
+    const labels = Array.isArray(savedLayout.labels) ? savedLayout.labels : [];
+
+    labels.forEach(function (lbl) {
+      const mainCode = extractMainYarnCode(lbl.code);
+      if (!mainCode) return;
+      if (!index.has(mainCode)) index.set(mainCode, []);
+      if (lbl.zone === "floor") {
+        index.get(mainCode).push({
+          labelId: lbl.id,
+          zone: "floor",
+          rackId: null,
+          rackNumber: "FLOOR",
+          rackName: "Warehouse Floor / Temp Storage",
+          floorId: null,
+          floorNumber: "FLOOR",
+          floorName: "Warehouse Floor",
+          assignedCode: lbl.code,
+          mainCode: mainCode,
+          note: lbl.note || "",
+          occupied: true,
+          attention: false
         });
+        return;
+      }
+      const rack = rackMap.get(lbl.rackId);
+      const floor = rack ? (rack.floors || []).find(function (f) { return f.id === lbl.floorId; }) : null;
+      if (!rack || !floor) return;
+      index.get(mainCode).push({
+        labelId: lbl.id,
+        zone: "rack",
+        rackId: rack.id,
+        rackNumber: rack.number || rack.name,
+        rackName: rack.name || rack.number,
+        floorId: floor.id,
+        floorNumber: floor.number || "",
+        floorName: floor.name || "",
+        assignedCode: lbl.code,
+        mainCode: mainCode,
+        note: lbl.note || "",
+        occupied: true,
+        attention: Boolean(floor.attention)
       });
     });
     codeIndex = index;
@@ -277,25 +444,47 @@
     if (!useWorkingLayout) {
       return codeIndex.has(mainCode) ? codeIndex.get(mainCode).slice() : [];
     }
+    const layout = activeLayout();
+    const rackMap = new Map();
+    (layout.racks || []).forEach(function (r) { rackMap.set(r.id, r); });
     const results = [];
-    (activeLayout().racks || []).forEach(function (rack) {
-      (rack.floors || []).forEach(function (floor) {
-        (floor.codes || []).forEach(function (assigned) {
-          if (extractMainYarnCode(assigned) === mainCode) {
-            results.push({
-              rackId: rack.id,
-              rackNumber: rack.number || rack.name,
-              rackName: rack.name || rack.number,
-              floorId: floor.id,
-              floorNumber: floor.number || "",
-              floorName: floor.name || "",
-              assignedCode: assigned,
-              mainCode: mainCode,
-              occupied: true,
-              attention: Boolean(floor.attention)
-            });
-          }
+    (layout.labels || []).forEach(function (lbl) {
+      if (extractMainYarnCode(lbl.code) !== mainCode) return;
+      if (lbl.zone === "floor") {
+        results.push({
+          labelId: lbl.id,
+          zone: "floor",
+          rackId: null,
+          rackNumber: "FLOOR",
+          rackName: "Warehouse Floor / Temp Storage",
+          floorId: null,
+          floorNumber: "FLOOR",
+          floorName: "Warehouse Floor",
+          assignedCode: lbl.code,
+          mainCode: mainCode,
+          note: lbl.note || "",
+          occupied: true,
+          attention: false
         });
+        return;
+      }
+      const rack = rackMap.get(lbl.rackId);
+      const floor = rack ? (rack.floors || []).find(function (f) { return f.id === lbl.floorId; }) : null;
+      if (!rack || !floor) return;
+      results.push({
+        labelId: lbl.id,
+        zone: "rack",
+        rackId: rack.id,
+        rackNumber: rack.number || rack.name,
+        rackName: rack.name || rack.number,
+        floorId: floor.id,
+        floorNumber: floor.number || "",
+        floorName: floor.name || "",
+        assignedCode: lbl.code,
+        mainCode: mainCode,
+        note: lbl.note || "",
+        occupied: true,
+        attention: Boolean(floor.attention)
       });
     });
     return results;
@@ -519,6 +708,12 @@
       maxX = Math.max(maxX, (rack.x || 0) + (rack.width || MIN_RACK_WIDTH) + padRight);
       maxY = Math.max(maxY, (rack.y || 0) + (rack.height || MIN_RACK_HEIGHT) + padBottom);
     });
+    (activeLayout().labels || []).forEach(function (lbl) {
+      if (Number.isFinite(lbl.x) && Number.isFinite(lbl.y)) {
+        maxX = Math.max(maxX, lbl.x + 160);
+        maxY = Math.max(maxY, lbl.y + 48);
+      }
+    });
     const ent = activeLayout().entrance;
     if (ent) {
       maxX = Math.max(maxX, (ent.x || 0) + 220 + (editMode ? 200 : 40));
@@ -654,6 +849,491 @@
     window.addEventListener("pointercancel", onUp);
   }
 
+  function isHighlightedLabel(label) {
+    if (!highlightState || !highlightState.mainCode || !label) return false;
+    return extractMainYarnCode(label.code) === highlightState.mainCode;
+  }
+
+  function closeLabelMenu() {
+    contextMenuLabelId = null;
+    if (dom && dom.labelMenu) dom.labelMenu.hidden = true;
+  }
+
+  function openLabelMenu(event, label) {
+    if (!editMode || !dom || !dom.labelMenu || !label) return;
+    event.preventDefault();
+    event.stopPropagation();
+    contextMenuLabelId = label.id;
+
+    const layout = activeLayout();
+    const rack = label.rackId ? findRackById(label.rackId) : null;
+    const floor = rack && label.floorId ? findFloorById(rack, label.floorId) : null;
+    const locText = label.zone === "floor"
+      ? "Warehouse Floor"
+      : ((rack ? (rack.number || rack.name) : "Rack") + (floor ? " · " + (floor.name || floor.number) : ""));
+
+    if (dom.labelMenuHeader) {
+      dom.labelMenuHeader.textContent = label.code + " — " + locText;
+    }
+
+    const resetBtn = dom.labelMenu.querySelector('[data-action="reset-pos"]');
+    if (resetBtn) {
+      resetBtn.hidden = !(label.zone === "rack" && Number.isFinite(label.x) && Number.isFinite(label.y));
+    }
+
+    dom.labelMenu.hidden = false;
+    const menuW = dom.labelMenu.offsetWidth || 200;
+    const menuH = dom.labelMenu.offsetHeight || 190;
+    const x = Math.min(window.innerWidth - menuW - 8, Math.max(8, event.clientX));
+    const y = Math.min(window.innerHeight - menuH - 8, Math.max(8, event.clientY));
+    dom.labelMenu.style.left = x + "px";
+    dom.labelMenu.style.top = y + "px";
+  }
+
+  function openLabelDialog(labelId, focusLocation) {
+    if (!editMode || !dom || !dom.labelDialog) return;
+    const label = findLabelById(workingLayout, labelId);
+    if (!label) return;
+    editingLabelId = label.id;
+    dom.labelCodeInput.value = label.code || "";
+    dom.labelNoteInput.value = label.note || "";
+
+    dom.labelLocationSelect.replaceChildren();
+    const floorOpt = document.createElement("option");
+    floorOpt.value = "floor::";
+    floorOpt.textContent = "Warehouse Floor / Temporary Storage";
+    dom.labelLocationSelect.appendChild(floorOpt);
+
+    (workingLayout.racks || []).forEach(function (rack) {
+      (rack.floors || []).forEach(function (floor) {
+        const opt = document.createElement("option");
+        opt.value = rack.id + "::" + floor.id;
+        opt.textContent = (rack.number || rack.name) + " · " + (floor.name || floor.number);
+        dom.labelLocationSelect.appendChild(opt);
+      });
+    });
+
+    dom.labelLocationSelect.value = label.zone === "floor"
+      ? "floor::"
+      : (label.rackId + "::" + label.floorId);
+
+    dom.labelTitle.textContent = focusLocation ? "Move / Allocate Yarn Label" : "Edit Yarn Label";
+    dom.labelDialog.showModal();
+    if (focusLocation) {
+      dom.labelLocationSelect.focus();
+    } else {
+      dom.labelCodeInput.focus();
+      dom.labelCodeInput.select();
+    }
+  }
+
+  function createLabelElement(label, rack, floor, isFloating) {
+    const chip = document.createElement("span");
+    chip.className = "wms-code-pill" +
+      (isFloating ? " is-floating" : "") +
+      (label.zone === "floor" ? " is-floor-zone" : "");
+    chip.dataset.labelId = label.id;
+    chip.dataset.code = label.code;
+    if (rack) chip.dataset.rackId = rack.id;
+    if (floor) chip.dataset.floorId = floor.id;
+
+    const locDesc = label.zone === "floor"
+      ? "Warehouse Floor / Temp Storage"
+      : ((rack ? (rack.number || rack.name) : "") + (floor ? " · " + (floor.name || floor.number) : ""));
+    chip.title = label.code +
+      (locDesc ? " · " + locDesc : "") +
+      (label.note ? " · Note: " + label.note : "") +
+      (editMode ? " — Drag to move/allocate, click/right-click for actions" : " — View Mode (read-only)");
+
+    const textSpan = document.createElement("span");
+    textSpan.className = "wms-code-pill-text";
+    textSpan.textContent = label.code;
+    chip.appendChild(textSpan);
+
+    if (isFloating || label.zone === "floor") {
+      const refSpan = document.createElement("span");
+      refSpan.className = "wms-pill-loc";
+      refSpan.textContent = label.zone === "floor" ? "FLOOR" : formatShortFloorRef(rack, floor);
+      chip.appendChild(refSpan);
+    }
+
+    if (isHighlightedLabel(label)) {
+      chip.classList.add("is-highlighted");
+    }
+    if (activeFilter && floor && !floorMatchesFilter(floor)) {
+      chip.classList.add("is-dimmed");
+    }
+
+    chip.addEventListener("pointerdown", function (event) {
+      startLabelDrag(event, label, rack, floor, chip, isFloating);
+    });
+    chip.addEventListener("contextmenu", function (event) {
+      if (!editMode) return;
+      openLabelMenu(event, label);
+    });
+    chip.addEventListener("click", function (event) {
+      event.stopPropagation();
+    });
+
+    return chip;
+  }
+
+  function applyLabelMutation(layoutObj, mutation) {
+    if (!layoutObj || !Array.isArray(layoutObj.racks)) return false;
+    normalizeLayoutLabels(layoutObj);
+
+    if (mutation.type === "upsert") {
+      const next = cloneData(mutation.label);
+      const idx = layoutObj.labels.findIndex(function (l) { return l.id === next.id; });
+      if (idx >= 0) {
+        layoutObj.labels[idx] = next;
+      } else {
+        layoutObj.labels.push(next);
+      }
+      syncFloorCodesFromLabels(layoutObj);
+      return true;
+    }
+
+    if (mutation.type === "delete") {
+      layoutObj.labels = layoutObj.labels.filter(function (l) { return l.id !== mutation.labelId; });
+      syncFloorCodesFromLabels(layoutObj);
+      return true;
+    }
+
+    return false;
+  }
+
+  async function persistLabelMutation(mutation, successMessage) {
+    // Cloud save path with authenticated backend session and targeted conflict merge
+    if (window.YarnRackSync && window.YarnRackSync.isConfigured()) {
+      setStatus("Saving label change to cloud…", "");
+      let baseLayout = cloneData(savedLayout);
+      let expectedVer = cloudVersion;
+      const maxAttempts = 3;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        applyLabelMutation(baseLayout, mutation);
+        const result = await window.YarnRackSync.pushLayout(baseLayout, expectedVer);
+
+        if (result.status === "unauthorized") {
+          handleSessionExpired(result.error);
+          return false;
+        }
+
+        if (result.status === "saved" && result.row) {
+          const remoteVersion = Number.isFinite(result.row.version) ? result.row.version : expectedVer + 1;
+          const nextSaved = normalizeLayoutLabels(cloneData(result.row.layout_json));
+          syncFloorCodesFromLabels(nextSaved);
+          nextSaved.updatedAt = result.row.updated_at || new Date().toISOString();
+          nextSaved.updatedBy = result.row.updated_by || "";
+          nextSaved.cloudVersion = remoteVersion;
+
+          savedLayout = nextSaved;
+          loadedUpdatedAt = savedLayout.updatedAt;
+          cloudVersion = remoteVersion;
+          lastModifiedBy = savedLayout.updatedBy;
+          persistLayout(savedLayout);
+          rebuildCodeIndex();
+
+          if (!editMode || !hasUnsavedChanges) {
+            workingLayout = cloneData(savedLayout);
+            pendingConflictRow = null;
+            hideConflictBanner();
+          } else {
+            applyLabelMutation(workingLayout, mutation);
+          }
+
+          if (dom && !dom.layoutView.hidden) renderAll();
+          setStatus(successMessage + " (v" + cloudVersion + ").", "success");
+          return true;
+        }
+
+        if (result.status === "conflict" && result.serverRow && result.serverRow.layout_json) {
+          baseLayout = cloneData(result.serverRow.layout_json);
+          expectedVer = Number.isFinite(result.serverRow.version) ? result.serverRow.version : 0;
+          continue;
+        }
+
+        if (result.status === "offline") {
+          setStatus("Device is offline. Label change could not be saved to the database.", "error");
+          return false;
+        }
+
+        setStatus("Could not save label change: " + (result.error || "Unknown error"), "error");
+        return false;
+      }
+
+      setStatus("Could not save label change due to concurrent updates. Please try again.", "error");
+      return false;
+    }
+
+    // Local-only fallback when cloud sync is not configured
+    applyLabelMutation(savedLayout, mutation);
+    const ok = persistLayout(savedLayout);
+    loadedUpdatedAt = savedLayout.updatedAt;
+    rebuildCodeIndex();
+    if (!editMode || !hasUnsavedChanges) {
+      workingLayout = cloneData(savedLayout);
+    } else {
+      applyLabelMutation(workingLayout, mutation);
+    }
+    if (ok) {
+      setStatus(successMessage + " locally (connect Cloud Sync for multi-device sync).", "success");
+      return true;
+    }
+    setStatus("Could not save label change (browser storage unavailable).", "error");
+    return false;
+  }
+
+  function findDropFloorRow(clientX, clientY, ignoreEl) {
+    const prevDisplay = ignoreEl ? ignoreEl.style.pointerEvents : "";
+    if (ignoreEl) ignoreEl.style.pointerEvents = "none";
+    const elUnder = document.elementFromPoint(clientX, clientY);
+    if (ignoreEl) ignoreEl.style.pointerEvents = prevDisplay;
+    if (!elUnder) return null;
+    const floorRow = elUnder.closest(".wms-floor-row");
+    if (!floorRow) return null;
+    const rackEl = floorRow.closest(".wms-rack");
+    if (!rackEl) return null;
+    return {
+      rackId: rackEl.dataset.rackId,
+      floorId: floorRow.dataset.floorId,
+      floorEl: floorRow
+    };
+  }
+
+  function duplicateLabelInstance(labelId) {
+    if (!editMode) return;
+    const original = findLabelById(workingLayout, labelId);
+    if (!original) return;
+
+    pushUndoSnapshot();
+    const bounds = getCanvasBounds();
+    let baseX = Number.isFinite(original.x) ? original.x : null;
+    let baseY = Number.isFinite(original.y) ? original.y : null;
+
+    if (baseX === null || baseY === null) {
+      const rack = findRackById(original.rackId);
+      if (rack) {
+        baseX = rack.x + 120;
+        baseY = rack.y + 60;
+      } else {
+        baseX = 60;
+        baseY = 60;
+      }
+    }
+
+    const offsetX = Math.max(4, Math.min(bounds.width - 140, Math.round(baseX + 26)));
+    const offsetY = Math.max(4, Math.min(bounds.height - 40, Math.round(baseY + 26)));
+
+    const copy = {
+      id: createId("lbl"),
+      code: original.code,
+      note: original.note || "",
+      rackId: original.rackId,
+      floorId: original.floorId,
+      zone: original.zone,
+      x: original.zone === "floor" || Number.isFinite(original.x) ? offsetX : null,
+      y: original.zone === "floor" || Number.isFinite(original.y) ? offsetY : null
+    };
+
+    workingLayout.labels.push(copy);
+    syncFloorCodesFromLabels(workingLayout);
+    renderAll();
+    persistLabelMutation({ type: "upsert", label: copy }, "Duplicated label " + copy.code);
+  }
+
+  function deleteLabelInstance(labelId) {
+    if (!editMode) return;
+    const label = findLabelById(workingLayout, labelId);
+    if (!label) return;
+
+    const msg =
+      'Delete yarn label "' + label.code + '" from the layout?\n\n' +
+      "This removes only this label instance and will not affect the Yarn Master record or other labels using the same code.";
+    if (!window.confirm(msg)) return;
+
+    pushUndoSnapshot();
+    workingLayout.labels = workingLayout.labels.filter(function (l) { return l.id !== labelId; });
+    syncFloorCodesFromLabels(workingLayout);
+    renderAll();
+    persistLabelMutation({ type: "delete", labelId: labelId }, "Deleted label " + label.code);
+  }
+
+  function resetLabelToFloorSlot(labelId) {
+    if (!editMode) return;
+    const label = findLabelById(workingLayout, labelId);
+    if (!label || label.zone !== "rack") return;
+    pushUndoSnapshot();
+    label.x = null;
+    label.y = null;
+    renderAll();
+    persistLabelMutation({ type: "upsert", label: label }, "Reset position for " + label.code);
+  }
+
+  function startLabelDrag(event, label, rack, floor, sourceEl, wasFloating) {
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    event.stopPropagation();
+
+    // View Mode is strictly read-only: tapping a label only selects its rack/floor
+    if (!editMode) {
+      if (rack) {
+        selectedRackId = rack.id;
+        selectedFloorId = floor ? floor.id : null;
+        floorCodeFilter = "";
+        if (highlightState && floor && !isHighlightedFloor(rack.id, floor.id)) {
+          highlightState = null;
+        }
+        renderAll();
+      }
+      return;
+    }
+
+    event.preventDefault();
+    closeLabelMenu();
+
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    const canvasRect = dom.canvas.getBoundingClientRect();
+    const sourceRect = sourceEl.getBoundingClientRect();
+    const initX = wasFloating && Number.isFinite(label.x)
+      ? label.x
+      : (sourceRect.left - canvasRect.left) / zoom;
+    const initY = wasFloating && Number.isFinite(label.y)
+      ? label.y
+      : (sourceRect.top - canvasRect.top) / zoom;
+
+    let dragging = false;
+    let dragEl = null;
+    let currentX = initX;
+    let currentY = initY;
+    let hoveredDrop = null;
+    const pointerId = event.pointerId;
+    activeInteraction = { pointerId: pointerId, mode: "drag-label" };
+
+    function clearDropHighlight() {
+      if (hoveredDrop && hoveredDrop.floorEl) {
+        hoveredDrop.floorEl.classList.remove("is-drop-target");
+      }
+      hoveredDrop = null;
+      if (dom && dom.canvas) dom.canvas.classList.remove("is-label-drag-active");
+    }
+
+    function onMove(ev) {
+      if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
+      const dxClient = ev.clientX - startClientX;
+      const dyClient = ev.clientY - startClientY;
+
+      if (!dragging) {
+        if (Math.hypot(dxClient, dyClient) < LABEL_DRAG_THRESHOLD) return;
+        dragging = true;
+        if (wasFloating) {
+          dragEl = sourceEl;
+        } else {
+          dragEl = createLabelElement(label, rack, floor, true);
+          dragEl.style.left = initX + "px";
+          dragEl.style.top = initY + "px";
+          dom.canvas.appendChild(dragEl);
+          sourceEl.classList.add("is-drag-source");
+        }
+        dragEl.classList.add("is-dragging");
+        dom.canvas.classList.add("is-label-drag-active");
+      }
+
+      const bounds = getCanvasBounds();
+      const labelW = dragEl.offsetWidth || 80;
+      const labelH = dragEl.offsetHeight || 24;
+      const rawX = initX + dxClient / zoom;
+      const rawY = initY + dyClient / zoom;
+
+      currentX = Math.max(4, Math.min(bounds.width - labelW - 4, Math.round(rawX / 4) * 4));
+      currentY = Math.max(4, Math.min(bounds.height - labelH - 4, Math.round(rawY / 4) * 4));
+
+      dragEl.style.left = currentX + "px";
+      dragEl.style.top = currentY + "px";
+
+      const drop = findDropFloorRow(ev.clientX, ev.clientY, dragEl);
+      if (hoveredDrop && hoveredDrop.floorEl && (!drop || drop.floorEl !== hoveredDrop.floorEl)) {
+        hoveredDrop.floorEl.classList.remove("is-drop-target");
+      }
+      if (drop && drop.floorEl) {
+        drop.floorEl.classList.add("is-drop-target");
+      }
+      hoveredDrop = drop;
+    }
+
+    function onUp(ev) {
+      if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      activeInteraction = null;
+
+      if (!dragging) {
+        clearDropHighlight();
+        if (rack) {
+          selectedRackId = rack.id;
+          selectedFloorId = floor ? floor.id : null;
+          floorCodeFilter = "";
+          renderAll();
+        }
+        // In Edit Mode, clicking a label opens the quick action menu
+        openLabelMenu(ev, label);
+        return;
+      }
+
+      const dropTarget = hoveredDrop;
+      clearDropHighlight();
+      if (dragEl) dragEl.classList.remove("is-dragging");
+      if (!wasFloating && sourceEl) sourceEl.classList.remove("is-drag-source");
+
+      pushUndoSnapshot();
+      const targetLabel = findLabelById(workingLayout, label.id);
+      if (!targetLabel) return;
+
+      let message = "Moved " + targetLabel.code;
+      if (dropTarget && dropTarget.rackId && dropTarget.floorId) {
+        const destRack = findRackById(dropTarget.rackId);
+        const destFloor = findFloorById(destRack, dropTarget.floorId);
+        const changedFloor = targetLabel.zone !== "rack" ||
+          targetLabel.rackId !== dropTarget.rackId ||
+          targetLabel.floorId !== dropTarget.floorId;
+
+        targetLabel.zone = "rack";
+        targetLabel.rackId = dropTarget.rackId;
+        targetLabel.floorId = dropTarget.floorId;
+        if (changedFloor) {
+          // Snap neatly into the target rack floor slot
+          targetLabel.x = null;
+          targetLabel.y = null;
+        } else {
+          targetLabel.x = currentX;
+          targetLabel.y = currentY;
+        }
+        selectedRackId = dropTarget.rackId;
+        selectedFloorId = dropTarget.floorId;
+        message = "Allocated " + targetLabel.code + " to " +
+          (destRack ? destRack.number : "rack") + (destFloor ? " · " + destFloor.name : "");
+      } else {
+        // Dropped onto open warehouse floor / temporary storage area
+        targetLabel.zone = "floor";
+        targetLabel.rackId = null;
+        targetLabel.floorId = null;
+        targetLabel.x = currentX;
+        targetLabel.y = currentY;
+        message = "Placed " + targetLabel.code + " on Warehouse Floor";
+      }
+
+      syncFloorCodesFromLabels(workingLayout);
+      renderAll();
+      persistLabelMutation({ type: "upsert", label: targetLabel }, message);
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
   function renderCanvas() {
     if (!dom || !dom.canvas) return;
     const bounds = getCanvasBounds();
@@ -661,6 +1341,7 @@
     dom.canvas.style.height = bounds.height + "px";
     dom.canvas.replaceChildren();
 
+    const floatingLabels = [];
     const layout = activeLayout();
     (layout.racks || []).forEach(function (rack) {
       const rackEl = document.createElement("div");
@@ -734,16 +1415,23 @@
 
         const fCodes = document.createElement("div");
         fCodes.className = "wms-floor-codes";
-        if (occupied) {
-          floor.codes.forEach(function (code) {
-            const chip = document.createElement("span");
-            chip.className = "wms-code-pill";
-            chip.textContent = code;
-            if (isHighlightedCode(rack.id, floor.id, code)) {
-              chip.classList.add("is-highlighted");
+        const floorLabels = getLabelsForFloor(layout, rack.id, floor.id);
+        if (floorLabels.length > 0) {
+          let movedCount = 0;
+          floorLabels.forEach(function (lbl) {
+            if (Number.isFinite(lbl.x) && Number.isFinite(lbl.y)) {
+              movedCount += 1;
+              floatingLabels.push({ label: lbl, rack: rack, floor: floor });
+            } else {
+              fCodes.appendChild(createLabelElement(lbl, rack, floor, false));
             }
-            fCodes.appendChild(chip);
           });
+          if (movedCount > 0 && movedCount === floorLabels.length) {
+            const movedNote = document.createElement("span");
+            movedNote.className = "wms-code-moved-note";
+            movedNote.textContent = movedCount === 1 ? "Label moved" : movedCount + " labels moved";
+            fCodes.appendChild(movedNote);
+          }
         } else {
           const empty = document.createElement("span");
           empty.className = "wms-code-none";
@@ -867,6 +1555,20 @@
       dom.canvas.appendChild(ent);
     }
 
+    floatingLabels.forEach(function (item) {
+      const chip = createLabelElement(item.label, item.rack, item.floor, true);
+      chip.style.left = item.label.x + "px";
+      chip.style.top = item.label.y + "px";
+      dom.canvas.appendChild(chip);
+    });
+
+    getWarehouseFloorLabels(layout).forEach(function (lbl) {
+      const chip = createLabelElement(lbl, null, null, true);
+      chip.style.left = (Number.isFinite(lbl.x) ? lbl.x : 40) + "px";
+      chip.style.top = (Number.isFinite(lbl.y) ? lbl.y : 40) + "px";
+      dom.canvas.appendChild(chip);
+    });
+
     applyTransform();
   }
 
@@ -898,6 +1600,7 @@
       if (!targetRack || !targetFloor) return;
       pushUndoSnapshot();
       sourceFloor.codes = sourceFloor.codes.filter(function (c) { return c !== code; });
+      setCodePosition(sourceFloor, code, null);
       if (!targetFloor.codes.some(function (c) { return extractMainYarnCode(c) === extractMainYarnCode(code); })) {
         targetFloor.codes.push(code);
       }
@@ -1183,34 +1886,62 @@
 
         const codesList = document.createElement("div");
         codesList.className = "wms-ins-codes";
-        floor.codes
-          .filter(function (c) {
+        getLabelsForFloor(activeLayout(), rack.id, floor.id)
+          .filter(function (lbl) {
             if (!floorCodeFilter || floor.id !== selectedFloorId) return true;
-            return c.toUpperCase().includes(floorCodeFilter.trim().toUpperCase());
+            return lbl.code.toUpperCase().includes(floorCodeFilter.trim().toUpperCase());
           })
-          .forEach(function (code) {
+          .forEach(function (lbl) {
             const row = document.createElement("div");
             row.className = "wms-ins-code-row";
-            if (isHighlightedCode(rack.id, floor.id, code)) row.classList.add("is-highlighted");
+            if (isHighlightedLabel(lbl)) row.classList.add("is-highlighted");
             const codeSpan = document.createElement("span");
             codeSpan.className = "wms-ins-code-text";
-            codeSpan.textContent = code;
+            codeSpan.textContent = lbl.code + (lbl.note ? " — " + lbl.note : "");
             row.appendChild(codeSpan);
 
+            const hasCustomPos = Number.isFinite(lbl.x) && Number.isFinite(lbl.y);
             if (editMode) {
               const actions = document.createElement("div");
               actions.className = "wms-ins-code-actions";
-              actions.appendChild(buildMoveSelect(rack, floor, code));
+              const dupBtn = document.createElement("button");
+              dupBtn.type = "button";
+              dupBtn.className = "wms-icon-btn";
+              dupBtn.textContent = "⧉";
+              dupBtn.title = "Duplicate label " + lbl.code;
+              dupBtn.addEventListener("click", function () {
+                duplicateLabelInstance(lbl.id);
+              });
+              actions.appendChild(dupBtn);
+
+              const editBtn = document.createElement("button");
+              editBtn.type = "button";
+              editBtn.className = "wms-icon-btn";
+              editBtn.textContent = "✎";
+              editBtn.title = "Edit or move label " + lbl.code;
+              editBtn.addEventListener("click", function () {
+                openLabelDialog(lbl.id, false);
+              });
+              actions.appendChild(editBtn);
+
+              if (hasCustomPos) {
+                const resetPosBtn = document.createElement("button");
+                resetPosBtn.type = "button";
+                resetPosBtn.className = "wms-icon-btn";
+                resetPosBtn.textContent = "↺";
+                resetPosBtn.title = "Reset label position to floor";
+                resetPosBtn.addEventListener("click", function () {
+                  resetLabelToFloorSlot(lbl.id);
+                });
+                actions.appendChild(resetPosBtn);
+              }
               const delBtn = document.createElement("button");
               delBtn.type = "button";
               delBtn.className = "wms-icon-btn wms-icon-btn--danger";
               delBtn.textContent = "×";
-              delBtn.title = "Remove " + code;
+              delBtn.title = "Delete label " + lbl.code;
               delBtn.addEventListener("click", function () {
-                pushUndoSnapshot();
-                floor.codes = floor.codes.filter(function (c) { return c !== code; });
-                setStatus("Removed " + code + " from " + rack.number + " · " + floor.name + ".", "warn");
-                renderAll();
+                deleteLabelInstance(lbl.id);
               });
               actions.appendChild(delBtn);
               row.appendChild(actions);
@@ -1243,40 +1974,20 @@
           const mainCode = extractMainYarnCode(entry);
           if (!mainCode) return;
 
-          const existing = findLocations(entry, true);
-          if (existing.length) {
-            const sameFloor = existing.some(function (loc) {
-              return loc.rackId === rack.id && loc.floorId === floor.id;
-            });
-            if (sameFloor) {
-              setStatus(mainCode + " is already assigned to this floor.", "error");
-              return;
-            }
-            const locDesc = existing.map(function (l) { return l.rackNumber + " · " + l.floorName; }).join(", ");
-            const shouldMove = window.confirm(
-              'Yarn code "' + mainCode + '" is already assigned to ' + locDesc + ".\n\n" +
-              "Click OK to MOVE it to " + rack.number + " · " + floor.name + ", or Cancel to abort."
-            );
-            if (!shouldMove) return;
-            pushUndoSnapshot();
-            existing.forEach(function (loc) {
-              const srcRack = findRackById(loc.rackId);
-              const srcFloor = findFloorById(srcRack, loc.floorId);
-              if (srcFloor) {
-                srcFloor.codes = srcFloor.codes.filter(function (c) {
-                  return extractMainYarnCode(c) !== mainCode;
-                });
-              }
-            });
-            floor.codes.push(entry);
-            addInput.value = "";
-            setStatus("Moved " + entry + " to " + rack.number + " · " + floor.name + ". Click Save Changes.", "warn");
-            renderAll();
-            return;
-          }
-
+          // Allow the same yarn code across multiple racks, floors, and label instances.
           pushUndoSnapshot();
-          floor.codes.push(entry);
+          const newLabel = {
+            id: createId("lbl"),
+            code: entry,
+            note: "",
+            rackId: rack.id,
+            floorId: floor.id,
+            zone: "rack",
+            x: null,
+            y: null
+          };
+          workingLayout.labels.push(newLabel);
+          syncFloorCodesFromLabels(workingLayout);
           addInput.value = "";
           setStatus("Assigned " + entry + " to " + rack.number + " · " + floor.name + ". Click Save Changes.", "warn");
           renderAll();
@@ -1358,14 +2069,80 @@
     renderInspector();
   }
 
-  function enterEditMode() {
-    if (editMode) return;
+  function clearSessionTimer() {
+    if (sessionExpiryTimer) {
+      clearTimeout(sessionExpiryTimer);
+      sessionExpiryTimer = null;
+    }
+  }
+
+  function scheduleSessionExpiry(expiresAtIso) {
+    clearSessionTimer();
+    if (!expiresAtIso) return;
+    const ms = new Date(expiresAtIso).getTime() - Date.now();
+    if (ms <= 0) {
+      handleSessionExpired("Edit session expired. Please re-enter the password.");
+      return;
+    }
+    sessionExpiryTimer = setTimeout(function () {
+      handleSessionExpired("Edit session expired. Please re-enter the password to continue editing.");
+    }, ms);
+  }
+
+  function handleSessionExpired(message) {
+    clearSessionTimer();
+    if (window.YarnRackSync && typeof window.YarnRackSync.clearEditSession === "function") {
+      window.YarnRackSync.clearEditSession();
+    }
+    closeLabelMenu();
+    editMode = false;
+    hasUnsavedChanges = false;
+    historyPast = [];
+    historyFuture = [];
     workingLayout = cloneData(savedLayout);
+    setStatus(message || "Edit session expired. Returned to View Mode.", "error");
+    renderAll();
+  }
+
+  function requestEditMode() {
+    if (editMode) return;
+    // Backend password protection is enforced when Supabase Cloud Sync is configured
+    if (window.YarnRackSync && window.YarnRackSync.isConfigured()) {
+      const sess = window.YarnRackSync.getEditSession();
+      if (sess) {
+        activateEditMode(sess.expiresAt);
+        return;
+      }
+      if (dom && dom.authDialog) {
+        dom.authPasswordInput.value = "";
+        dom.authPasswordInput.type = "password";
+        if (dom.authToggleBtn) {
+          dom.authToggleBtn.textContent = "Show";
+          dom.authToggleBtn.setAttribute("aria-pressed", "false");
+        }
+        if (dom.authErrorEl) {
+          dom.authErrorEl.textContent = "";
+          dom.authErrorEl.hidden = true;
+        }
+        dom.authDialog.showModal();
+        dom.authPasswordInput.focus();
+        return;
+      }
+    }
+    // Local Only mode (no backend configured)
+    activateEditMode(null);
+  }
+
+  function activateEditMode(expiresAtIso) {
+    if (editMode) return;
+    workingLayout = normalizeLayoutLabels(cloneData(savedLayout));
+    syncFloorCodesFromLabels(workingLayout);
     historyPast = [];
     historyFuture = [];
     hasUnsavedChanges = false;
     editMode = true;
-    setStatus("Edit Mode active — drag headers to move, drag corners to resize, or edit details on the right.", "warn");
+    if (expiresAtIso) scheduleSessionExpiry(expiresAtIso);
+    setStatus("Edit Mode active — drag labels to allocate to racks or floor, click/right-click a label for actions.", "warn");
     renderAll();
   }
 
@@ -1376,12 +2153,13 @@
         return false;
       }
     }
+    closeLabelMenu();
     workingLayout = cloneData(savedLayout);
     historyPast = [];
     historyFuture = [];
     hasUnsavedChanges = false;
     editMode = false;
-    setStatus("View Mode active — layout is locked to prevent accidental changes.", "");
+    setStatus("View Mode active — layout is read-only to prevent accidental changes.", "");
     renderAll();
     return true;
   }
@@ -1409,7 +2187,8 @@
 
     pendingConflictRow = null;
     hideConflictBanner();
-    const nextLayout = cloneData(row.layout_json);
+    const nextLayout = normalizeLayoutLabels(cloneData(row.layout_json));
+    syncFloorCodesFromLabels(nextLayout);
     nextLayout.updatedAt = row.updated_at || new Date().toISOString();
     nextLayout.updatedBy = row.updated_by || "";
     nextLayout.cloudVersion = remoteVersion;
@@ -1480,6 +2259,11 @@
       dom.saveBtn.disabled = true;
       setStatus("Saving changes to cloud database…", "");
       const result = await window.YarnRackSync.pushLayout(workingLayout, cloudVersion);
+
+      if (result.status === "unauthorized") {
+        handleSessionExpired(result.error);
+        return;
+      }
 
       if (result.status === "conflict") {
         pendingConflictRow = result.serverRow || null;
@@ -1611,6 +2395,22 @@
       };
     });
     workingLayout.racks.push(copy);
+    // Create independent label instances on the duplicated rack (without floating positions)
+    copy.floors.forEach(function (f) {
+      (f.codes || []).forEach(function (code) {
+        workingLayout.labels.push({
+          id: createId("lbl"),
+          code: String(code).trim().toUpperCase(),
+          note: "",
+          rackId: copy.id,
+          floorId: f.id,
+          zone: "rack",
+          x: null,
+          y: null
+        });
+      });
+    });
+    syncFloorCodesFromLabels(workingLayout);
     selectedRackId = copy.id;
     selectedFloorId = null;
     centerOnRack(copy.id, Math.min(zoom, 0.85));
@@ -1630,6 +2430,8 @@
     if (!window.confirm(msg)) return;
     pushUndoSnapshot();
     workingLayout.racks.splice(idx, 1);
+    workingLayout.labels = (workingLayout.labels || []).filter(function (l) { return l.rackId !== rack.id; });
+    syncFloorCodesFromLabels(workingLayout);
     selectedRackId = null;
     selectedFloorId = null;
     setStatus("Deleted " + rack.number + ". Click Save Changes to persist.", "warn");
@@ -1757,7 +2559,7 @@
 
   function bindPanAndWheel() {
     dom.mapViewport.addEventListener("pointerdown", function (event) {
-      if (event.target.closest(".wms-rack") || event.target.closest(".wms-entrance")) return;
+      if (event.target.closest(".wms-rack") || event.target.closest(".wms-entrance") || event.target.closest(".wms-code-pill")) return;
       if (event.button !== 0 && event.pointerType === "mouse") return;
       const startX = event.clientX;
       const startY = event.clientY;
@@ -1837,6 +2639,22 @@
       syncDisconnectBtn: document.getElementById("wms-sync-disconnect"),
       syncNowBtn: document.getElementById("wms-sync-now"),
       syncCancelBtn: document.getElementById("wms-sync-cancel"),
+      authDialog: document.getElementById("wms-auth-dialog"),
+      authForm: document.getElementById("wms-auth-form"),
+      authPasswordInput: document.getElementById("wms-auth-password"),
+      authToggleBtn: document.getElementById("wms-auth-toggle"),
+      authErrorEl: document.getElementById("wms-auth-error"),
+      authCancelBtn: document.getElementById("wms-auth-cancel"),
+      authSubmitBtn: document.getElementById("wms-auth-submit"),
+      labelDialog: document.getElementById("wms-label-dialog"),
+      labelForm: document.getElementById("wms-label-form"),
+      labelTitle: document.getElementById("wms-label-title"),
+      labelCodeInput: document.getElementById("wms-label-code"),
+      labelNoteInput: document.getElementById("wms-label-note"),
+      labelLocationSelect: document.getElementById("wms-label-location"),
+      labelCancelBtn: document.getElementById("wms-label-cancel"),
+      labelMenu: document.getElementById("wms-label-menu"),
+      labelMenuHeader: document.getElementById("wms-label-menu-header"),
       conflictBanner: document.getElementById("wms-conflict-banner"),
       conflictText: document.getElementById("wms-conflict-text"),
       conflictReloadBtn: document.getElementById("wms-conflict-reload"),
@@ -1861,7 +2679,126 @@
     dom.openNavBtn.addEventListener("click", openView);
     dom.backBtn.addEventListener("click", closeView);
     dom.modeViewBtn.addEventListener("click", function () { leaveEditMode(false); });
-    dom.modeEditBtn.addEventListener("click", enterEditMode);
+    dom.modeEditBtn.addEventListener("click", requestEditMode);
+
+    if (dom.authToggleBtn && dom.authPasswordInput) {
+      dom.authToggleBtn.addEventListener("click", function () {
+        const show = dom.authPasswordInput.type === "password";
+        dom.authPasswordInput.type = show ? "text" : "password";
+        dom.authToggleBtn.textContent = show ? "Hide" : "Show";
+        dom.authToggleBtn.setAttribute("aria-pressed", String(show));
+        dom.authPasswordInput.focus();
+      });
+    }
+    if (dom.authCancelBtn && dom.authDialog) {
+      dom.authCancelBtn.addEventListener("click", function () {
+        dom.authPasswordInput.value = "";
+        dom.authDialog.close();
+      });
+    }
+    if (dom.authForm && dom.authDialog) {
+      dom.authForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const pw = dom.authPasswordInput.value;
+        dom.authSubmitBtn.disabled = true;
+        dom.authErrorEl.hidden = true;
+        const result = window.YarnRackSync
+          ? await window.YarnRackSync.verifyEditPassword(pw)
+          : { ok: false, error: "Sync module not available." };
+        dom.authSubmitBtn.disabled = false;
+        if (!result.ok) {
+          dom.authErrorEl.textContent = result.error || "Incorrect password.";
+          dom.authErrorEl.hidden = false;
+          dom.authPasswordInput.select();
+          return;
+        }
+        dom.authPasswordInput.value = "";
+        dom.authDialog.close();
+        activateEditMode(result.expiresAt);
+      });
+    }
+
+    if (dom.labelCancelBtn && dom.labelDialog) {
+      dom.labelCancelBtn.addEventListener("click", function () {
+        editingLabelId = null;
+        dom.labelDialog.close();
+      });
+    }
+    if (dom.labelForm && dom.labelDialog) {
+      dom.labelForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (!editMode || !editingLabelId) {
+          dom.labelDialog.close();
+          return;
+        }
+        const label = findLabelById(workingLayout, editingLabelId);
+        if (!label) {
+          dom.labelDialog.close();
+          return;
+        }
+        const nextCode = dom.labelCodeInput.value.trim().toUpperCase();
+        if (!nextCode) return;
+        const nextNote = dom.labelNoteInput.value.trim();
+        const locVal = dom.labelLocationSelect.value || "floor::";
+
+        pushUndoSnapshot();
+        label.code = nextCode;
+        label.note = nextNote;
+
+        if (locVal === "floor::") {
+          const prevZone = label.zone;
+          label.zone = "floor";
+          label.rackId = null;
+          label.floorId = null;
+          if (prevZone !== "floor" || !Number.isFinite(label.x) || !Number.isFinite(label.y)) {
+            label.x = 60;
+            label.y = 60;
+          }
+        } else {
+          const parts = locVal.split("::");
+          const changedFloor = label.zone !== "rack" || label.rackId !== parts[0] || label.floorId !== parts[1];
+          label.zone = "rack";
+          label.rackId = parts[0];
+          label.floorId = parts[1];
+          if (changedFloor) {
+            label.x = null;
+            label.y = null;
+          }
+          selectedRackId = parts[0];
+          selectedFloorId = parts[1];
+        }
+
+        syncFloorCodesFromLabels(workingLayout);
+        editingLabelId = null;
+        dom.labelDialog.close();
+        renderAll();
+        persistLabelMutation({ type: "upsert", label: label }, "Updated label " + label.code);
+      });
+    }
+
+    if (dom.labelMenu) {
+      dom.labelMenu.addEventListener("click", function (event) {
+        const btn = event.target.closest("[data-action]");
+        if (!btn) return;
+        const action = btn.dataset.action;
+        const targetId = contextMenuLabelId;
+        closeLabelMenu();
+        if (!targetId) return;
+        if (action === "duplicate") duplicateLabelInstance(targetId);
+        else if (action === "edit") openLabelDialog(targetId, false);
+        else if (action === "move") openLabelDialog(targetId, true);
+        else if (action === "reset-pos") resetLabelToFloorSlot(targetId);
+        else if (action === "delete") deleteLabelInstance(targetId);
+      });
+      document.addEventListener("click", function (event) {
+        if (!dom.labelMenu.hidden && !event.target.closest("#wms-label-menu")) {
+          closeLabelMenu();
+        }
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") closeLabelMenu();
+      });
+    }
 
     dom.cardRacks.addEventListener("click", function () { activeFilter = null; renderAll(); });
     dom.cardFloors.addEventListener("click", function () { activeFilter = null; renderAll(); });

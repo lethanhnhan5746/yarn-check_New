@@ -335,6 +335,58 @@
       </form>
     </dialog>
 
+    <dialog id="wms-auth-dialog" class="wms-dialog wms-auth-dialog" aria-labelledby="wms-auth-title">
+      <form id="wms-auth-form" method="dialog">
+        <h3 id="wms-auth-title">Unlock Edit Layout</h3>
+        <p class="wms-dialog-desc">Enter the warehouse edit password to modify racks, assignments, or yarn labels. Password verification is performed securely on the backend.</p>
+        <label class="wms-field" for="wms-auth-password">
+          <span>Edit Password</span>
+          <div class="wms-password-wrap">
+            <input id="wms-auth-password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+            <button id="wms-auth-toggle" class="button wms-pw-toggle" type="button" aria-pressed="false" aria-label="Show password">Show</button>
+          </div>
+        </label>
+        <p id="wms-auth-error" class="wms-auth-error" role="alert" hidden></p>
+        <div class="wms-dialog-actions">
+          <button id="wms-auth-cancel" class="button wms-tool-btn" type="button">Cancel</button>
+          <button id="wms-auth-submit" class="button wms-btn-primary wms-tool-btn" type="submit">Unlock Edit Mode</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="wms-label-dialog" class="wms-dialog" aria-labelledby="wms-label-title">
+      <form id="wms-label-form" method="dialog">
+        <h3 id="wms-label-title">Edit Yarn Label</h3>
+        <p class="wms-dialog-desc">Update this label instance or allocate it to a different rack, floor, or the warehouse floor area. This does not modify the original Yarn Master record.</p>
+        <label class="wms-field" for="wms-label-code">
+          <span>Yarn Code</span>
+          <input id="wms-label-code" type="text" placeholder="e.g. Y0120004" autocomplete="off" required>
+        </label>
+        <label class="wms-field" for="wms-label-note">
+          <span>Note (optional)</span>
+          <input id="wms-label-note" type="text" placeholder="e.g. Lot #A12, temporary staging" autocomplete="off">
+        </label>
+        <label class="wms-field" for="wms-label-location">
+          <span>Location / Allocation</span>
+          <select id="wms-label-location"></select>
+        </label>
+        <div class="wms-dialog-actions">
+          <button id="wms-label-cancel" class="button wms-tool-btn" type="button">Cancel</button>
+          <button class="button wms-btn-primary wms-tool-btn" type="submit">Save Label</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="wms-label-menu" class="wms-context-menu" role="menu" aria-label="Yarn label actions" hidden>
+      <div id="wms-label-menu-header" class="wms-context-menu-header"></div>
+      <button type="button" class="wms-context-item" data-action="duplicate" role="menuitem">Duplicate Label</button>
+      <button type="button" class="wms-context-item" data-action="edit" role="menuitem">Edit Information</button>
+      <button type="button" class="wms-context-item" data-action="move" role="menuitem">Move / Allocate</button>
+      <button type="button" class="wms-context-item" data-action="reset-pos" role="menuitem">Reset to Floor Slot</button>
+      <div class="wms-context-sep" role="separator"></div>
+      <button type="button" class="wms-context-item wms-context-item--danger" data-action="delete" role="menuitem">Delete Label</button>
+    </div>
+
     <footer>Files are processed locally in your browser and are not uploaded.</footer>
   </main>
 
