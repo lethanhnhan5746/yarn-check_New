@@ -18,12 +18,16 @@
     <header class="topbar">
       <div class="brand-mark" aria-hidden="true">Y</div>
       <div>
-        <p class="eyebrow">YARN INVENTORY</p>
-        <h1>Yarn Check</h1>
+        <p class="eyebrow" data-i18n="app.eyebrow">YARN INVENTORY</p>
+        <h1 data-i18n="app.title">Yarn Check</h1>
       </div>
       <div class="topbar-actions">
-        <button id="open-rack-layout" class="button nav-rack-btn" type="button" aria-pressed="false">LC Rack Layout</button>
-        <span class="privacy"><span class="privacy-dot"></span>On this device</span>
+        <div class="lang-switch" role="group" aria-label="Language" data-i18n-aria-label="lang.ariaGroup">
+          <button id="lang-btn-en" class="lang-btn is-active" type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button id="lang-btn-vi" class="lang-btn" type="button" data-lang="vi" aria-pressed="false">VI</button>
+        </div>
+        <button id="open-rack-layout" class="button nav-rack-btn" type="button" aria-pressed="false" data-i18n="app.navRackLayout">LC Rack Layout</button>
+        <span class="privacy"><span class="privacy-dot"></span><span data-i18n="app.privacy">On this device</span></span>
       </div>
     </header>
 
@@ -33,43 +37,43 @@
       <div class="panel-heading">
         <span class="step">01</span>
         <div>
-          <h2 id="workbook-heading">Your yarn list</h2>
-          <p>Choose the yarn requirements workbook stored on this device.</p>
+          <h2 id="workbook-heading" data-i18n="workbook.heading">Your yarn list</h2>
+          <p data-i18n="workbook.desc">Choose the yarn requirements workbook stored on this device.</p>
         </div>
       </div>
       <label class="file-picker" for="workbook-file">
         <span class="file-icon" aria-hidden="true">↑</span>
-        <span><strong>Choose Excel file</strong><small>.xlsx or .xls</small></span>
+        <span><strong data-i18n="workbook.chooseFile">Choose Excel file</strong><small data-i18n="workbook.fileTypes">.xlsx or .xls</small></span>
         <input id="workbook-file" type="file" accept=".xlsx,.xls,.xlsm,.xlsb">
       </label>
-      <p id="file-status" class="inline-status" role="status">No file loaded yet.</p>
+      <p id="file-status" class="inline-status" role="status" data-i18n="workbook.noFile">No file loaded yet.</p>
       <div id="workbook-options" class="workbook-options" hidden>
         <p id="workbook-summary" class="hint"></p>
-        <button id="export-workbook" class="button button-secondary export-button" type="button">Export Excel</button>
+        <button id="export-workbook" class="button button-secondary export-button" type="button" data-i18n="workbook.export">Export Excel</button>
       </div>
       <div id="quick-view-section" class="quick-view-section" hidden>
-        <div class="quick-view-actions" role="tablist" aria-label="Yarn status quick views">
+        <div class="quick-view-actions" role="tablist" aria-label="Yarn status quick views" data-i18n-aria-label="qv.ariaLabel">
           <button id="qv-not-required-btn" class="button quick-view-btn quick-view-btn--not-required" type="button" role="tab" aria-selected="false" aria-controls="quick-view-panel">
-            <span>Yarn Not Required</span>
+            <span data-i18n="qv.notRequired">Yarn Not Required</span>
             <span id="qv-not-required-count" class="quick-view-count">0</span>
           </button>
           <button id="qv-new-required-btn" class="button quick-view-btn quick-view-btn--new-required" type="button" role="tab" aria-selected="false" aria-controls="quick-view-panel">
-            <span>New Yarn Required</span>
+            <span data-i18n="qv.newRequired">New Yarn Required</span>
             <span id="qv-new-required-count" class="quick-view-count">0</span>
           </button>
           <button id="qv-pending-btn" class="button quick-view-btn quick-view-btn--pending" type="button" role="tab" aria-selected="false" aria-controls="quick-view-panel">
-            <span>Stock Check Pending</span>
+            <span data-i18n="qv.pending">Stock Check Pending</span>
             <span id="qv-pending-count" class="quick-view-count">0</span>
           </button>
           <button id="qv-completed-btn" class="button quick-view-btn quick-view-btn--completed" type="button" role="tab" aria-selected="false" aria-controls="quick-view-panel">
-            <span>Stock Check Done</span>
+            <span data-i18n="qv.completed">Stock Check Done</span>
             <span id="qv-completed-count" class="quick-view-count">0</span>
           </button>
         </div>
         <div id="quick-view-panel" class="quick-view-panel" role="tabpanel" hidden>
           <div class="quick-view-header">
             <h3 id="quick-view-title"></h3>
-            <button id="quick-view-close" class="quick-view-close" type="button" aria-label="Close quick view">Hide</button>
+            <button id="quick-view-close" class="quick-view-close" type="button" aria-label="Close quick view" data-i18n="qv.hide" data-i18n-aria-label="qv.hideAria">Hide</button>
           </div>
           <p id="quick-view-subtitle" class="hint quick-view-subtitle"></p>
           <div id="quick-view-list" class="quick-view-list"></div>
@@ -81,11 +85,11 @@
       <div class="panel-heading">
         <span class="step">02</span>
         <div>
-          <h2 id="scan-heading">Capture or enter a code</h2>
-          <p>Searches all three production-status worksheets.</p>
+          <h2 id="scan-heading" data-i18n="scan.heading">Capture or enter a code</h2>
+          <p data-i18n="scan.desc">Searches all three production-status worksheets.</p>
         </div>
       </div>
-      <p class="hint capture-hint">Align the yarn code (for example after <strong>Item:</strong>) inside the compact square box. Reversed labels are automatically rotated and retried. A handwriting model (about 64 MB) may download automatically if needed.</p>
+      <p class="hint capture-hint" data-i18n-html="scan.hintHtml">Align the yarn code (for example after <strong>Item:</strong>) inside the compact square box. Reversed labels are automatically rotated and retried. A handwriting model (about 64 MB) may download automatically if needed.</p>
       <div id="photo-reader" class="reader">
         <img id="captured-photo" alt="Captured yarn label" hidden>
       </div>
@@ -96,43 +100,43 @@
             <span id="ocr-confidence-badge" class="ocr-badge ocr-badge--meta" hidden></span>
             <span id="ocr-time-badge" class="ocr-badge ocr-badge--meta" hidden></span>
           </div>
-          <button id="ocr-retry-handwriting" class="button ocr-mini-btn" type="button">Retry Handwriting</button>
+          <button id="ocr-retry-handwriting" class="button ocr-mini-btn" type="button" data-i18n="scan.retryHandwriting">Retry Handwriting</button>
         </div>
         <p id="ocr-original-wrap" class="ocr-original-text" hidden>
-          <span class="ocr-original-label">Original OCR:</span>
+          <span class="ocr-original-label" data-i18n="scan.originalOcr">Original OCR:</span>
           <code id="ocr-original-text"></code>
         </p>
         <ul id="ocr-warnings" class="ocr-warnings" hidden></ul>
         <div id="ocr-suggestions-wrap" class="ocr-suggestions-wrap" hidden>
-          <span class="ocr-suggestions-label">Did you mean (from workbook):</span>
+          <span class="ocr-suggestions-label" data-i18n="scan.suggestionsLabel">Did you mean (from workbook):</span>
           <div id="ocr-suggestions" class="ocr-suggestions"></div>
         </div>
       </div>
       <div class="scan-actions">
-        <button id="start-camera" class="button button-primary" type="button">Scan yarn code</button>
+        <button id="start-camera" class="button button-primary" type="button" data-i18n="scan.startCamera">Scan yarn code</button>
       </div>
       <div id="ocr-processing-indicator" class="ocr-processing" role="status" hidden>
         <span class="ocr-spinner" aria-hidden="true"></span>
-        <span id="ocr-processing-text">Processing image…</span>
+        <span id="ocr-processing-text" data-i18n="scan.processingDefault">Processing image…</span>
       </div>
-      <p id="camera-status" class="inline-status" role="status">Camera is off.</p>
+      <p id="camera-status" class="inline-status" role="status" data-i18n="scan.cameraOff">Camera is off.</p>
       <dialog id="camera-window" class="camera-window" aria-labelledby="camera-title">
         <div class="scanner-topbar">
-          <h3 id="camera-title">Scan yarn code</h3>
+          <h3 id="camera-title" data-i18n="scan.cameraTitle">Scan yarn code</h3>
           <div class="scanner-topbar-actions">
-            <button id="toggle-torch" class="button scanner-chip" type="button" aria-pressed="false" hidden>Light</button>
-            <button id="stop-camera" class="button scanner-close" type="button" aria-label="Close camera" hidden>Close</button>
+            <button id="toggle-torch" class="button scanner-chip" type="button" aria-pressed="false" hidden data-i18n="scan.torch">Light</button>
+            <button id="stop-camera" class="button scanner-close" type="button" aria-label="Close camera" hidden data-i18n="scan.close" data-i18n-aria-label="scan.closeAria">Close</button>
           </div>
         </div>
         <div class="scanner-controls-bar" role="group" aria-label="OCR scan options">
           <div class="scanner-mode-group" role="group" aria-label="Text mode">
-            <button class="scanner-pill is-active" type="button" data-ocr-mode="auto">Auto</button>
-            <button class="scanner-pill" type="button" data-ocr-mode="printed">Printed</button>
-            <button class="scanner-pill" type="button" data-ocr-mode="handwriting">Handwriting</button>
+            <button class="scanner-pill is-active" type="button" data-ocr-mode="auto" data-i18n="scan.modeAuto">Auto</button>
+            <button class="scanner-pill" type="button" data-ocr-mode="printed" data-i18n="scan.modePrinted">Printed</button>
+            <button class="scanner-pill" type="button" data-ocr-mode="handwriting" data-i18n="scan.modeHandwriting">Handwriting</button>
           </div>
           <div class="scanner-toggle-group">
             <button id="toggle-ocr-lang" class="scanner-pill" type="button" title="Toggle English / Vietnamese diacritics">EN</button>
-            <button id="toggle-auto-capture" class="scanner-pill is-active" type="button" aria-pressed="true" title="Automatically capture when text is steady and clear">Auto-cap</button>
+            <button id="toggle-auto-capture" class="scanner-pill is-active" type="button" aria-pressed="true" title="Automatically capture when text is steady and clear" data-i18n="scan.autoCap">Auto-cap</button>
           </div>
         </div>
         <div class="camera-stage">
@@ -145,23 +149,23 @@
               <span class="scanner-corner scanner-corner--bl"></span>
               <span class="scanner-corner scanner-corner--br"></span>
               <div class="handwriting-line"></div>
-              <span class="scanner-guide-label">Fit yarn code in the box</span>
+              <span class="scanner-guide-label" data-i18n="scan.guideLabel">Fit yarn code in the box</span>
             </div>
           </div>
         </div>
         <div class="scanner-dock">
-          <p id="camera-live-quality" class="scanner-quality scanner-quality--idle" aria-live="polite" hidden>Align text inside box</p>
-          <p id="camera-live-status" class="inline-status scanner-status" role="status">Starting camera…</p>
+          <p id="camera-live-quality" class="scanner-quality scanner-quality--idle" aria-live="polite" hidden data-i18n="scan.qualityIdle">Align text inside box</p>
+          <p id="camera-live-status" class="inline-status scanner-status" role="status" data-i18n="scan.startingCamera">Starting camera…</p>
           <div class="scan-actions scan-actions--camera">
-            <button id="capture-camera" class="button shutter-button" type="button" aria-label="Capture photo" title="Capture photo" hidden></button>
+            <button id="capture-camera" class="button shutter-button" type="button" aria-label="Capture photo" title="Capture photo" hidden data-i18n-aria-label="scan.captureAria" data-i18n-title="scan.captureAria"></button>
           </div>
         </div>
       </dialog>
-      <div class="divider"><span>or type it in</span></div>
+      <div class="divider"><span data-i18n="scan.dividerOr">or type it in</span></div>
       <form id="lookup-form" class="lookup-form">
-        <label class="visually-hidden" for="code-input">Yarn code</label>
-        <input id="code-input" type="search" placeholder="Enter yarn code" autocomplete="off" autocapitalize="off">
-        <button class="button button-primary search-button" type="submit">Check</button>
+        <label class="visually-hidden" for="code-input" data-i18n="scan.codeLabel">Yarn code</label>
+        <input id="code-input" type="search" placeholder="Enter yarn code" autocomplete="off" autocapitalize="off" data-i18n-placeholder="scan.codePlaceholder">
+        <button class="button button-primary search-button" type="submit" data-i18n="scan.check">Check</button>
       </form>
     </section>
 
@@ -169,7 +173,7 @@
       <div class="panel-heading">
         <span class="step">03</span>
         <div>
-          <h2 id="results-heading">Lookup result</h2>
+          <h2 id="results-heading" data-i18n="results.heading">Lookup result</h2>
           <p id="result-summary"></p>
         </div>
       </div>
@@ -180,52 +184,52 @@
     <section id="rack-layout-view" class="wms-view" aria-labelledby="rack-view-heading" hidden>
       <header class="wms-header">
         <div class="wms-header-left">
-          <button id="rack-back-btn" class="button wms-back-btn" type="button">← Back</button>
+          <button id="rack-back-btn" class="button wms-back-btn" type="button" data-i18n="wms.back">← Back</button>
           <div>
-            <h2 id="rack-view-heading">LOW CONSUMPTION WAREHOUSE</h2>
-            <p class="wms-subtitle">Building LC · Yarn Storage Zone · <span id="wms-updated-at">Last updated: —</span></p>
+            <h2 id="rack-view-heading" data-i18n="wms.title">LOW CONSUMPTION WAREHOUSE</h2>
+            <p class="wms-subtitle"><span data-i18n="wms.subtitlePrefix">Building LC · Yarn Storage Zone · </span><span id="wms-updated-at">Last updated: —</span></p>
           </div>
         </div>
         <div class="wms-header-right">
           <form id="rack-search-form" class="wms-search-form">
-            <label class="visually-hidden" for="rack-search-input">Search yarn code, rack, or floor</label>
-            <input id="rack-search-input" type="search" placeholder="Search yarn code, rack, or floor…" autocomplete="off">
-            <button class="button wms-btn-primary wms-search-btn" type="submit">Locate</button>
+            <label class="visually-hidden" for="rack-search-input" data-i18n="wms.searchLabel">Search yarn code, rack, or floor</label>
+            <input id="rack-search-input" type="search" placeholder="Search yarn code, rack, or floor…" autocomplete="off" data-i18n-placeholder="wms.searchPlaceholder">
+            <button class="button wms-btn-primary wms-search-btn" type="submit" data-i18n="wms.locate">Locate</button>
           </form>
           <div class="wms-mode-switch" role="group" aria-label="Operating mode">
-            <button id="wms-mode-view" class="wms-mode-btn is-active" type="button" aria-pressed="true">View</button>
-            <button id="wms-mode-edit" class="wms-mode-btn" type="button" aria-pressed="false">Edit Layout</button>
+            <button id="wms-mode-view" class="wms-mode-btn is-active" type="button" aria-pressed="true" data-i18n="wms.modeView">View</button>
+            <button id="wms-mode-edit" class="wms-mode-btn" type="button" aria-pressed="false" data-i18n="wms.modeEdit">Edit Layout</button>
           </div>
-          <button id="wms-sync-btn" class="wms-sync-badge wms-sync-badge--local" type="button" title="Configure multi-device cloud synchronization">
+          <button id="wms-sync-btn" class="wms-sync-badge wms-sync-badge--local" type="button" title="Configure multi-device cloud synchronization" data-i18n-title="wms.syncTitle">
             <i class="wms-sync-dot" aria-hidden="true"></i>
-            <span id="wms-sync-label">Local Only</span>
+            <span id="wms-sync-label" data-i18n="wms.sync.local">Local Only</span>
           </button>
         </div>
       </header>
 
       <div id="wms-conflict-banner" class="wms-conflict-banner" role="alert" hidden>
-        <span id="wms-conflict-text">Another device updated this warehouse layout.</span>
+        <span id="wms-conflict-text" data-i18n="wms.conflictText">Another device updated this warehouse layout.</span>
         <div class="wms-conflict-actions">
-          <button id="wms-conflict-reload" class="button wms-btn-primary wms-mini-btn" type="button">Reload Latest Version</button>
-          <button id="wms-conflict-dismiss" class="button wms-mini-btn" type="button">Dismiss</button>
+          <button id="wms-conflict-reload" class="button wms-btn-primary wms-mini-btn" type="button" data-i18n="wms.conflictReload">Reload Latest Version</button>
+          <button id="wms-conflict-dismiss" class="button wms-mini-btn" type="button" data-i18n="wms.conflictDismiss">Dismiss</button>
         </div>
       </div>
 
       <div class="wms-summary-grid" aria-label="Warehouse summary">
         <button id="wms-card-racks" class="wms-summary-card is-active" type="button">
-          <span class="wms-card-label">Total Racks</span>
+          <span class="wms-card-label" data-i18n="wms.card.totalRacks">Total Racks</span>
           <strong id="wms-stat-racks" class="wms-card-value">0</strong>
         </button>
         <button id="wms-card-floors" class="wms-summary-card" type="button">
-          <span class="wms-card-label">Total Storage Floors</span>
+          <span class="wms-card-label" data-i18n="wms.card.totalFloors">Total Storage Floors</span>
           <strong id="wms-stat-floors" class="wms-card-value">0</strong>
         </button>
         <button id="wms-card-occupied" class="wms-summary-card wms-card--blue" type="button">
-          <span class="wms-card-label">Occupied Locations</span>
+          <span class="wms-card-label" data-i18n="wms.card.occupied">Occupied Locations</span>
           <strong id="wms-stat-occupied" class="wms-card-value">0</strong>
         </button>
         <button id="wms-card-available" class="wms-summary-card wms-card--green" type="button">
-          <span class="wms-card-label">Available Locations</span>
+          <span class="wms-card-label" data-i18n="wms.card.available">Available Locations</span>
           <strong id="wms-stat-available" class="wms-card-value">0</strong>
         </button>
       </div>
@@ -233,43 +237,43 @@
       <div id="wms-search-result" class="wms-search-result" hidden></div>
 
       <div id="wms-edit-toolbar" class="wms-edit-toolbar" role="toolbar" aria-label="Edit layout actions" hidden>
-        <button id="rack-add-btn" class="button wms-btn-primary wms-tool-btn" type="button">+ Add Rack</button>
-        <button id="rack-duplicate-btn" class="button wms-tool-btn" type="button" disabled>Duplicate</button>
-        <button id="rack-delete-btn" class="button wms-tool-btn wms-tool-btn--danger" type="button" disabled>Delete</button>
-        <button id="wms-auto-arrange-btn" class="button wms-tool-btn" type="button" title="Neatly spread out all racks without overlap">Auto Arrange</button>
+        <button id="rack-add-btn" class="button wms-btn-primary wms-tool-btn" type="button" data-i18n="wms.toolbar.addRack">+ Add Rack</button>
+        <button id="rack-duplicate-btn" class="button wms-tool-btn" type="button" disabled data-i18n="wms.toolbar.duplicate">Duplicate</button>
+        <button id="rack-delete-btn" class="button wms-tool-btn wms-tool-btn--danger" type="button" disabled data-i18n="wms.toolbar.delete">Delete</button>
+        <button id="wms-auto-arrange-btn" class="button wms-tool-btn" type="button" title="Neatly spread out all racks without overlap" data-i18n="wms.toolbar.autoArrange">Auto Arrange</button>
         <span class="wms-toolbar-sep" aria-hidden="true"></span>
-        <button id="wms-undo-btn" class="button wms-tool-btn" type="button" disabled>Undo</button>
-        <button id="wms-redo-btn" class="button wms-tool-btn" type="button" disabled>Redo</button>
+        <button id="wms-undo-btn" class="button wms-tool-btn" type="button" disabled data-i18n="wms.toolbar.undo">Undo</button>
+        <button id="wms-redo-btn" class="button wms-tool-btn" type="button" disabled data-i18n="wms.toolbar.redo">Redo</button>
         <div class="wms-edit-toolbar-right">
-          <button id="wms-cancel-btn" class="button wms-tool-btn" type="button">Cancel Changes</button>
-          <button id="rack-save-btn" class="button wms-btn-save wms-tool-btn" type="button" disabled>Save Changes</button>
+          <button id="wms-cancel-btn" class="button wms-tool-btn" type="button" data-i18n="wms.toolbar.cancel">Cancel Changes</button>
+          <button id="rack-save-btn" class="button wms-btn-save wms-tool-btn" type="button" disabled data-i18n="wms.toolbar.save">Save Changes</button>
         </div>
       </div>
 
       <div class="wms-map-bar">
         <div class="wms-legend" aria-label="Status legend">
-          <span class="wms-legend-item"><i class="dot dot--occupied"></i>Occupied</span>
-          <span class="wms-legend-item"><i class="dot dot--available"></i>Available</span>
-          <span class="wms-legend-item"><i class="dot dot--selected"></i>Selected</span>
-          <span class="wms-legend-item"><i class="dot dot--attention"></i>Attention</span>
+          <span class="wms-legend-item"><i class="dot dot--occupied"></i><span data-i18n="wms.legend.occupied">Occupied</span></span>
+          <span class="wms-legend-item"><i class="dot dot--available"></i><span data-i18n="wms.legend.available">Available</span></span>
+          <span class="wms-legend-item"><i class="dot dot--selected"></i><span data-i18n="wms.legend.selected">Selected</span></span>
+          <span class="wms-legend-item"><i class="dot dot--attention"></i><span data-i18n="wms.legend.attention">Attention</span></span>
         </div>
         <div class="wms-zoom-controls" aria-label="Map navigation controls">
           <button id="wms-zoom-out" class="wms-zoom-btn" type="button" title="Zoom out">−</button>
           <span id="wms-zoom-level" class="wms-zoom-level">100%</span>
           <button id="wms-zoom-in" class="wms-zoom-btn" type="button" title="Zoom in">+</button>
-          <button id="wms-fit-btn" class="wms-zoom-btn wms-zoom-btn--text" type="button">Fit to Screen</button>
-          <button id="wms-reset-view" class="wms-zoom-btn wms-zoom-btn--text" type="button">Reset View</button>
+          <button id="wms-fit-btn" class="wms-zoom-btn wms-zoom-btn--text" type="button" data-i18n="wms.zoom.fit">Fit to Screen</button>
+          <button id="wms-reset-view" class="wms-zoom-btn wms-zoom-btn--text" type="button" data-i18n="wms.zoom.reset">Reset View</button>
         </div>
       </div>
 
-      <p id="rack-status" class="wms-status" role="status">View Mode active — click any rack or floor to inspect details, or switch to Edit Layout to make changes.</p>
+      <p id="rack-status" class="wms-status" role="status" data-i18n="wms.status.viewActive">View Mode active — click any rack or floor to inspect details, or switch to Edit Layout to make changes.</p>
 
       <div class="wms-workspace">
         <div id="wms-map-viewport" class="wms-map-viewport">
           <div id="rack-canvas" class="wms-canvas" aria-label="Interactive warehouse floor plan"></div>
         </div>
         <aside id="rack-inspector" class="wms-inspector" aria-label="Rack and floor information panel">
-          <h3>Rack &amp; Floor Details</h3>
+          <h3 data-i18n="wms.inspector.heading">Rack &amp; Floor Details</h3>
           <div id="rack-inspector-body" class="wms-inspector-body"></div>
         </aside>
       </div>
@@ -277,59 +281,59 @@
 
     <dialog id="wms-arrange-dialog" class="wms-dialog" aria-labelledby="wms-arrange-title">
       <form id="wms-arrange-form" method="dialog">
-        <h3 id="wms-arrange-title">Auto Arrange Racks</h3>
-        <p class="wms-dialog-desc">Choose how many columns or rows to use when arranging all racks.</p>
+        <h3 id="wms-arrange-title" data-i18n="dlg.arrange.title">Auto Arrange Racks</h3>
+        <p class="wms-dialog-desc" data-i18n="dlg.arrange.desc">Choose how many columns or rows to use when arranging all racks.</p>
         <div class="wms-arrange-mode" role="radiogroup" aria-label="Arrange mode">
           <label class="wms-radio-option">
             <input type="radio" name="arrange-by" value="cols" checked>
-            <span>By Columns</span>
+            <span data-i18n="dlg.arrange.byCols">By Columns</span>
           </label>
           <label class="wms-radio-option">
             <input type="radio" name="arrange-by" value="rows">
-            <span>By Rows</span>
+            <span data-i18n="dlg.arrange.byRows">By Rows</span>
           </label>
         </div>
         <label class="wms-field" for="wms-arrange-count">
-          <span id="wms-arrange-count-label">Number of columns</span>
+          <span id="wms-arrange-count-label" data-i18n="dlg.arrange.colsLabel">Number of columns</span>
           <input id="wms-arrange-count" type="number" min="1" max="20" value="2" required>
         </label>
         <div class="wms-dialog-actions">
-          <button id="wms-arrange-cancel" class="button wms-tool-btn" type="button">Cancel</button>
-          <button class="button wms-btn-primary wms-tool-btn" type="submit">Apply Arrange</button>
+          <button id="wms-arrange-cancel" class="button wms-tool-btn" type="button" data-i18n="dlg.arrange.cancel">Cancel</button>
+          <button class="button wms-btn-primary wms-tool-btn" type="submit" data-i18n="dlg.arrange.apply">Apply Arrange</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="wms-sync-dialog" class="wms-dialog wms-sync-dialog" aria-labelledby="wms-sync-title">
       <form id="wms-sync-form" method="dialog">
-        <h3 id="wms-sync-title">Cloud Sync Settings (Supabase)</h3>
-        <p class="wms-dialog-desc">Connect a Supabase project to synchronize the LC Rack Layout across multiple devices in real time. Run <code>supabase-setup.sql</code> once in your Supabase SQL Editor first.</p>
+        <h3 id="wms-sync-title" data-i18n="dlg.sync.title">Cloud Sync Settings (Supabase)</h3>
+        <p class="wms-dialog-desc" data-i18n-html="dlg.sync.descHtml">Connect a Supabase project to synchronize the LC Rack Layout across multiple devices in real time. Run <code>supabase-setup.sql</code> once in your Supabase SQL Editor first.</p>
         <p id="wms-sync-detail" class="wms-sync-detail"></p>
         <label class="wms-field" for="wms-sync-url">
-          <span>Supabase Project URL</span>
+          <span data-i18n="dlg.sync.url">Supabase Project URL</span>
           <input id="wms-sync-url" type="url" placeholder="https://your-project.supabase.co" autocomplete="off">
         </label>
         <label class="wms-field" for="wms-sync-key">
-          <span>Supabase Public anon Key</span>
+          <span data-i18n="dlg.sync.key">Supabase Public anon Key</span>
           <input id="wms-sync-key" type="password" placeholder="eyJhbGciOi..." autocomplete="off">
         </label>
         <div class="wms-dims-grid">
           <label class="wms-field" for="wms-sync-layout-id">
-            <span>Layout ID</span>
+            <span data-i18n="dlg.sync.layoutId">Layout ID</span>
             <input id="wms-sync-layout-id" type="text" placeholder="lc-warehouse" value="lc-warehouse">
           </label>
           <label class="wms-field" for="wms-sync-user">
-            <span>Your Name / Device</span>
-            <input id="wms-sync-user" type="text" placeholder="e.g. Tablet 1">
+            <span data-i18n="dlg.sync.user">Your Name / Device</span>
+            <input id="wms-sync-user" type="text" placeholder="e.g. Tablet 1" data-i18n-placeholder="dlg.sync.userPlaceholder">
           </label>
         </div>
-        <p class="wms-sync-security-note">Use only the public <strong>anon</strong> key in browser apps — never enter a <code>service_role</code> secret key.</p>
+        <p class="wms-sync-security-note" data-i18n-html="dlg.sync.securityNoteHtml">Use only the public <strong>anon</strong> key in browser apps — never enter a <code>service_role</code> secret key.</p>
         <div class="wms-dialog-actions wms-dialog-actions--spread">
-          <button id="wms-sync-disconnect" class="button wms-tool-btn wms-tool-btn--danger" type="button">Disconnect</button>
+          <button id="wms-sync-disconnect" class="button wms-tool-btn wms-tool-btn--danger" type="button" data-i18n="dlg.sync.disconnect">Disconnect</button>
           <div class="wms-dialog-actions-right">
-            <button id="wms-sync-now" class="button wms-tool-btn" type="button">Sync Now</button>
-            <button id="wms-sync-cancel" class="button wms-tool-btn" type="button">Close</button>
-            <button class="button wms-btn-primary wms-tool-btn" type="submit">Save &amp; Connect</button>
+            <button id="wms-sync-now" class="button wms-tool-btn" type="button" data-i18n="dlg.sync.syncNow">Sync Now</button>
+            <button id="wms-sync-cancel" class="button wms-tool-btn" type="button" data-i18n="dlg.sync.close">Close</button>
+            <button class="button wms-btn-primary wms-tool-btn" type="submit" data-i18n="dlg.sync.saveConnect">Save &amp; Connect</button>
           </div>
         </div>
       </form>
@@ -337,60 +341,72 @@
 
     <dialog id="wms-auth-dialog" class="wms-dialog wms-auth-dialog" aria-labelledby="wms-auth-title">
       <form id="wms-auth-form" method="dialog">
-        <h3 id="wms-auth-title">Unlock Edit Layout</h3>
-        <p class="wms-dialog-desc">Enter the warehouse edit password to modify racks, assignments, or yarn labels. Password verification is performed securely on the backend.</p>
+        <h3 id="wms-auth-title" data-i18n="dlg.auth.title">Unlock Edit Layout</h3>
+        <p class="wms-dialog-desc" data-i18n="dlg.auth.desc">Enter the warehouse edit password to modify racks, assignments, or yarn labels. Password verification is performed securely on the backend.</p>
         <label class="wms-field" for="wms-auth-password">
-          <span>Edit Password</span>
+          <span data-i18n="dlg.auth.password">Edit Password</span>
           <div class="wms-password-wrap">
-            <input id="wms-auth-password" type="password" autocomplete="current-password" placeholder="Enter password" required>
-            <button id="wms-auth-toggle" class="button wms-pw-toggle" type="button" aria-pressed="false" aria-label="Show password">Show</button>
+            <input id="wms-auth-password" type="password" autocomplete="current-password" placeholder="Enter password" required data-i18n-placeholder="dlg.auth.passwordPlaceholder">
+            <button id="wms-auth-toggle" class="button wms-pw-toggle" type="button" aria-pressed="false" aria-label="Show password" data-i18n="dlg.auth.show">Show</button>
           </div>
         </label>
         <p id="wms-auth-error" class="wms-auth-error" role="alert" hidden></p>
         <div class="wms-dialog-actions">
-          <button id="wms-auth-cancel" class="button wms-tool-btn" type="button">Cancel</button>
-          <button id="wms-auth-submit" class="button wms-btn-primary wms-tool-btn" type="submit">Unlock Edit Mode</button>
+          <button id="wms-auth-cancel" class="button wms-tool-btn" type="button" data-i18n="dlg.auth.cancel">Cancel</button>
+          <button id="wms-auth-submit" class="button wms-btn-primary wms-tool-btn" type="submit" data-i18n="dlg.auth.submit">Unlock Edit Mode</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="wms-label-dialog" class="wms-dialog" aria-labelledby="wms-label-title">
       <form id="wms-label-form" method="dialog">
-        <h3 id="wms-label-title">Edit Yarn Label</h3>
-        <p class="wms-dialog-desc">Update this label instance or allocate it to a different rack, floor, or the warehouse floor area. This does not modify the original Yarn Master record.</p>
+        <h3 id="wms-label-title" data-i18n="dlg.label.title">Edit Yarn Label</h3>
+        <p class="wms-dialog-desc" data-i18n="dlg.label.desc">Update this label instance or allocate it to a different rack, floor, or the warehouse floor area. This does not modify the original Yarn Master record.</p>
         <label class="wms-field" for="wms-label-code">
-          <span>Yarn Code</span>
+          <span data-i18n="dlg.label.code">Yarn Code</span>
           <input id="wms-label-code" type="text" placeholder="e.g. Y0120004" autocomplete="off" required>
         </label>
         <label class="wms-field" for="wms-label-note">
-          <span>Note (optional)</span>
+          <span data-i18n="dlg.label.note">Note (optional)</span>
           <input id="wms-label-note" type="text" placeholder="e.g. Lot #A12, temporary staging" autocomplete="off">
         </label>
         <label class="wms-field" for="wms-label-location">
-          <span>Location / Allocation</span>
+          <span data-i18n="dlg.label.location">Location / Allocation</span>
           <select id="wms-label-location"></select>
         </label>
         <div class="wms-dialog-actions">
-          <button id="wms-label-cancel" class="button wms-tool-btn" type="button">Cancel</button>
-          <button class="button wms-btn-primary wms-tool-btn" type="submit">Save Label</button>
+          <button id="wms-label-cancel" class="button wms-tool-btn" type="button" data-i18n="dlg.label.cancel">Cancel</button>
+          <button class="button wms-btn-primary wms-tool-btn" type="submit" data-i18n="dlg.label.save">Save Label</button>
         </div>
       </form>
     </dialog>
 
     <div id="wms-label-menu" class="wms-context-menu" role="menu" aria-label="Yarn label actions" hidden>
       <div id="wms-label-menu-header" class="wms-context-menu-header"></div>
-      <button type="button" class="wms-context-item" data-action="duplicate" role="menuitem">Duplicate Label</button>
-      <button type="button" class="wms-context-item" data-action="edit" role="menuitem">Edit Information</button>
-      <button type="button" class="wms-context-item" data-action="move" role="menuitem">Move / Allocate</button>
-      <button type="button" class="wms-context-item" data-action="reset-pos" role="menuitem">Reset to Floor Slot</button>
+      <button type="button" class="wms-context-item" data-action="duplicate" role="menuitem" data-i18n="menu.duplicate">Duplicate Label</button>
+      <button type="button" class="wms-context-item" data-action="edit" role="menuitem" data-i18n="menu.edit">Edit Information</button>
+      <button type="button" class="wms-context-item" data-action="move" role="menuitem" data-i18n="menu.move">Move / Allocate</button>
+      <button type="button" class="wms-context-item" data-action="reset-pos" role="menuitem" data-i18n="menu.resetPos">Reset to Floor Slot</button>
       <div class="wms-context-sep" role="separator"></div>
-      <button type="button" class="wms-context-item wms-context-item--danger" data-action="delete" role="menuitem">Delete Label</button>
+      <button type="button" class="wms-context-item wms-context-item--danger" data-action="delete" role="menuitem" data-i18n="menu.delete">Delete Label</button>
     </div>
 
-    <footer>Files are processed locally in your browser and are not uploaded.</footer>
+    <dialog id="lang-confirm-dialog" class="wms-dialog lang-dialog" aria-labelledby="lang-confirm-title">
+      <form id="lang-confirm-form" method="dialog">
+        <h3 id="lang-confirm-title" data-i18n="lang.confirmTitle">Change language?</h3>
+        <p id="lang-confirm-message" class="wms-dialog-desc"></p>
+        <div class="wms-dialog-actions">
+          <button id="lang-confirm-cancel" class="button wms-tool-btn" type="button" data-i18n="lang.confirmCancel">Cancel</button>
+          <button id="lang-confirm-ok" class="button wms-btn-primary wms-tool-btn" type="submit" data-i18n="lang.confirmOk">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+
+    <footer data-i18n="app.footer">Files are processed locally in your browser and are not uploaded.</footer>
   </main>
 
   <script src="cloud-config.js"></script>
+  <script src="i18n.js"></script>
   <script src="ocr-preprocess.js"></script>
   <script src="ocr-validation.js"></script>
   <script src="ocr-engine.js"></script>

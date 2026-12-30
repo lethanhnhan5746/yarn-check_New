@@ -79,6 +79,18 @@
   let ocrLang = window.YarnOcrEngine ? window.YarnOcrEngine.getConfig().lang : "eng";
   let autoCaptureEnabled = window.YarnOcrEngine ? window.YarnOcrEngine.getConfig().autoCapture : true;
 
+  function t(key, params) {
+    if (window.YarnI18n && typeof window.YarnI18n.t === "function") {
+      return window.YarnI18n.t(key, params);
+    }
+    return key;
+  }
+
+  let lastLookupCode = "";
+  let lastLookupOptions = null;
+  let lastWorkbookInfo = null;
+  let lastOcrResult = null;
+
   function setStatus(element, message, isError) {
     element.textContent = message;
     element.classList.toggle("no-match", Boolean(isError));
@@ -168,8 +180,8 @@
     if (!exportWorkbookButton) return;
     const count = modifiedRecords.size;
     exportWorkbookButton.textContent = count > 0
-      ? "Export Excel (" + count + " updated)"
-      : "Export Excel";
+      ? t("workbook.exportUpdated", { count: count })
+      : t("workbook.export");
     exportWorkbookButton.classList.toggle("has-changes", count > 0);
   }
 
@@ -645,7 +657,7 @@
     header.className = "stock-editor-header";
     const title = document.createElement("span");
     title.className = "stock-editor-title";
-    title.textContent = "Update Actual Stock Check";
+    title.textContent = t("stock.title");
     const headerRight = document.createElement("div");
     headerRight.className = "stock-editor-header-right";
     const hint = document.createElement("span");
@@ -654,14 +666,14 @@
     const clearBtn = document.createElement("button");
     clearBtn.type = "button";
     clearBtn.className = "button stock-clear-btn";
-    clearBtn.textContent = "Clear";
-    clearBtn.setAttribute("aria-label", "Clear Actual Stock Check value");
+    clearBtn.textContent = t("stock.clear");
+    clearBtn.setAttribute("aria-label", t("stock.clearAria"));
     headerRight.append(hint, clearBtn);
     header.append(title, headerRight);
 
     const scopeNote = document.createElement("p");
     scopeNote.className = "stock-editor-scope";
-    scopeNote.textContent = "Updates: " + targetSheetNames.join(" & ");
+    scopeNote.textContent = t("stock.updatesScope", { sheets: targetSheetNames.join(" & ") });
 
     const inputRow = document.createElement("div");
     inputRow.className = "stock-editor-row";
@@ -672,16 +684,16 @@
     valueInput.step = "any";
     valueInput.min = "0";
     valueInput.className = "stock-value-input";
-    valueInput.placeholder = "Empty";
+    valueInput.placeholder = t("stock.emptyPlaceholder");
     valueInput.value = isEmpty ? "" : formatStockNumber(currentValue);
-    valueInput.setAttribute("aria-label", "Actual Stock Check value");
+    valueInput.setAttribute("aria-label", t("stock.valueAria"));
 
     const unitSelect = document.createElement("select");
     unitSelect.className = "stock-unit-select";
-    unitSelect.setAttribute("aria-label", "Unit");
+    unitSelect.setAttribute("aria-label", t("stock.unitAria"));
     const unitOptions = [
-      { value: "kg", label: "Kg" },
-      { value: "cones", label: "Cones (cuộn)" }
+      { value: "kg", label: t("stock.unitKg") },
+      { value: "cones", label: t("stock.unitCones") }
     ];
     if (!unitOptions.some(function (opt) { return opt.value === currentUnit; })) {
       unitOptions.push({ value: currentUnit, label: currentUnit });
@@ -703,12 +715,12 @@
     minusBtn.type = "button";
     minusBtn.className = "button stock-step-btn";
     minusBtn.textContent = "−";
-    minusBtn.setAttribute("aria-label", "Decrease stock");
+    minusBtn.setAttribute("aria-label", t("stock.decreaseAria"));
 
     const stepWrap = document.createElement("label");
     stepWrap.className = "stock-factor-wrap";
     const stepLabel = document.createElement("span");
-    stepLabel.textContent = "Step (±)";
+    stepLabel.textContent = t("stock.stepLabel");
     const stepInput = document.createElement("input");
     stepInput.type = "number";
     stepInput.inputMode = "decimal";
@@ -716,14 +728,14 @@
     stepInput.min = "0.001";
     stepInput.value = "1";
     stepInput.className = "stock-factor-input";
-    stepInput.setAttribute("aria-label", "Increment/decrement step");
+    stepInput.setAttribute("aria-label", t("stock.stepAria"));
     stepWrap.append(stepLabel, stepInput);
 
     const plusBtn = document.createElement("button");
     plusBtn.type = "button";
     plusBtn.className = "button stock-step-btn";
     plusBtn.textContent = "+";
-    plusBtn.setAttribute("aria-label", "Increase stock");
+    plusBtn.setAttribute("aria-label", t("stock.increaseAria"));
 
     stepRow.append(minusBtn, stepWrap, plusBtn);
 
@@ -897,27 +909,27 @@
     const metaByMode = {
       "not-required": {
         btn: qvNotRequiredBtn,
-        title: "Yarn Not Required (" + items.length + ")",
-        subtitle: "All items from \"Yarn Not Required\".",
-        empty: "No items found in \"Yarn Not Required\"."
+        title: t("qv.notRequired.title", { count: items.length }),
+        subtitle: t("qv.notRequired.subtitle"),
+        empty: t("qv.notRequired.empty")
       },
       "new-required": {
         btn: qvNewRequiredBtn,
-        title: "New Yarn Required (" + items.length + ")",
-        subtitle: "All items from \"New Yarn Required\".",
-        empty: "No items found in \"New Yarn Required\"."
+        title: t("qv.newRequired.title", { count: items.length }),
+        subtitle: t("qv.newRequired.subtitle"),
+        empty: t("qv.newRequired.empty")
       },
       "pending": {
         btn: qvPendingBtn,
-        title: "Yarn Required – Stock Check Pending (" + items.length + ")",
-        subtitle: "Items from \"Yarn Required New\" with empty or missing \"Actual Stock Check\".",
-        empty: "All items in \"Yarn Required New\" already have an Actual Stock Check value."
+        title: t("qv.pending.title", { count: items.length }),
+        subtitle: t("qv.pending.subtitle"),
+        empty: t("qv.pending.empty")
       },
       "completed": {
         btn: qvCompletedBtn,
-        title: "Stock Check Done (" + items.length + ")",
-        subtitle: "Items with an \"Actual Stock Check\" value entered.",
-        empty: "No items have an Actual Stock Check value yet."
+        title: t("qv.completed.title", { count: items.length }),
+        subtitle: t("qv.completed.subtitle"),
+        empty: t("qv.completed.empty")
       }
     };
     const config = metaByMode[activeQuickView];
@@ -979,12 +991,12 @@
         parts.push(record.details["Kanban/Low Consumption"]);
       }
       if (record.details["Yarn Needed"] && record.details["Yarn Needed"] !== "—") {
-        parts.push("Needed: " + record.details["Yarn Needed"]);
+        parts.push(t("qv.neededPrefix", { value: record.details["Yarn Needed"] }));
       }
       if (!isStockEmpty(record)) {
-        parts.push("Stock: " + record.details["Actual Stock Check"]);
+        parts.push(t("qv.stockPrefix", { value: record.details["Actual Stock Check"] }));
       }
-      meta.textContent = parts.length ? parts.join(" · ") : "Tap to view details";
+      meta.textContent = parts.length ? parts.join(" · ") : t("qv.tapDetails");
 
       btn.append(top, meta);
       btn.addEventListener("click", function () {
@@ -1130,21 +1142,32 @@
 
     workbookOptions.hidden = foundCategories.length === 0;
     if (!foundCategories.length) {
+      lastWorkbookInfo = null;
       updateQuickViewCounts();
-      setStatus(fileStatus, 'This workbook does not contain the expected "Yarn Required New", "Yarn Not Required", or "New Yarn Required" worksheets.', true);
+      setStatus(fileStatus, t("workbook.missingSheets"), true);
       return;
     }
 
     updateQuickViewCounts();
     if (activeQuickView) renderQuickView();
 
-    workbookSummary.textContent = foundCategories.join(" · ") + " · " + rowsRead + " yarn codes";
-    const modeNote = fileHandle ? " (auto-save enabled)" : " (use Export Excel to save)";
+    lastWorkbookInfo = {
+      name: workbook.name,
+      sheets: foundCategories,
+      rowsRead: rowsRead,
+      restoredCount: restoredCount,
+      hasHandle: Boolean(fileHandle)
+    };
+    workbookSummary.textContent = t("workbook.summary", {
+      sheets: foundCategories.join(" · "),
+      count: rowsRead
+    });
+    const modeNote = fileHandle ? t("workbook.modeAutoSave") : t("workbook.modeExport");
     setStatus(
       fileStatus,
       restoredCount > 0
-        ? workbook.name + " loaded — restored " + restoredCount + " unsaved edit(s)" + modeNote + "."
-        : workbook.name + " loaded" + modeNote + ".",
+        ? t("workbook.loadedRestored", { name: workbook.name, count: restoredCount, mode: modeNote })
+        : t("workbook.loaded", { name: workbook.name, mode: modeNote }),
       false
     );
     if (restoredCount > 0 && fileHandle) {
@@ -1155,7 +1178,7 @@
   async function processSelectedFile(file, handle) {
     if (!file) return;
     if (!window.XLSX) {
-      setStatus(fileStatus, "Excel support did not load. Check your internet connection and reload the app.", true);
+      setStatus(fileStatus, t("workbook.noXlsx"), true);
       return;
     }
 
@@ -1163,7 +1186,7 @@
       clearTimeout(autoSaveTimer);
       autoSaveTimer = null;
     }
-    setStatus(fileStatus, "Reading " + file.name + "…", false);
+    setStatus(fileStatus, t("workbook.reading", { name: file.name }), false);
     resultsPanel.hidden = true;
     try {
       const data = await file.arrayBuffer();
@@ -1180,13 +1203,14 @@
       workbook = null;
       originalFileBuffer = null;
       fileHandle = null;
+      lastWorkbookInfo = null;
       records = [];
       modifiedRecords = new Set();
       hasUnexportedChanges = false;
       updateExportButton();
       updateQuickViewCounts();
       workbookOptions.hidden = true;
-      setStatus(fileStatus, "Could not read this Excel file. " + error.message, true);
+      setStatus(fileStatus, t("workbook.readError", { message: error.message }), true);
     }
   }
 
@@ -1217,7 +1241,7 @@
       await processSelectedFile(file, handle);
     } catch (error) {
       if (error && error.name === "AbortError") return;
-      setStatus(fileStatus, "Could not open file for direct saving. " + error.message, true);
+      setStatus(fileStatus, t("workbook.openError", { message: error.message }), true);
     }
   });
 
@@ -1231,15 +1255,18 @@
     const allowEditStock = Boolean(options && options.allowEditStock);
     const searchedCode = String(code == null ? "" : code).trim();
     if (!searchedCode) {
-      setStatus(cameraStatus, "Enter or scan a yarn code first.", true);
+      setStatus(cameraStatus, t("scan.enterFirst"), true);
       codeInput.focus();
       return;
     }
     if (!workbook) {
       resultsPanel.hidden = true;
-      setStatus(fileStatus, "Load an Excel workbook before checking codes.", true);
+      setStatus(fileStatus, t("workbook.loadFirst"), true);
       return;
     }
+
+    lastLookupCode = searchedCode;
+    lastLookupOptions = options || null;
 
     let matches = records.filter(function (record) {
       return normalize(record.code) === normalize(searchedCode);
@@ -1249,11 +1276,11 @@
     }
 
     resultList.replaceChildren();
-    resultSummary.textContent = "Code: " + searchedCode;
+    resultSummary.textContent = t("results.codeSummary", { code: searchedCode });
     resultsPanel.hidden = false;
     resultSummary.classList.remove("no-match");
     if (!matches.length) {
-      resultSummary.textContent = "Yarn code not available";
+      resultSummary.textContent = t("results.notAvailable");
       resultSummary.classList.add("no-match");
       if (window.YarnRackLayout) {
         const fallbackLocations = window.YarnRackLayout.findLocations(searchedCode);
@@ -1262,19 +1289,19 @@
           card.className = "result-card";
           const details = document.createElement("dl");
           const codeTerm = document.createElement("dt");
-          codeTerm.textContent = "Yarn Code";
+          codeTerm.textContent = t("results.yarnCode");
           const codeValue = document.createElement("dd");
           codeValue.textContent = searchedCode;
           const mainCodeTerm = document.createElement("dt");
-          mainCodeTerm.textContent = "Main Yarn Code";
+          mainCodeTerm.textContent = t("results.mainYarnCode");
           const mainCodeValue = document.createElement("dd");
           mainCodeValue.textContent = window.YarnRackLayout.extractMainYarnCode(searchedCode) || "—";
           const rackTerm = document.createElement("dt");
-          rackTerm.textContent = "Rack Number";
+          rackTerm.textContent = t("results.rackNumber");
           const rackValue = document.createElement("dd");
           rackValue.textContent = Array.from(new Set(fallbackLocations.map(function (loc) { return loc.rackNumber || loc.rackName; }))).join(", ");
           const floorTerm = document.createElement("dt");
-          floorTerm.textContent = "Floor";
+          floorTerm.textContent = t("results.floor");
           const floorValue = document.createElement("dd");
           floorValue.textContent = fallbackLocations.map(function (loc) {
             const rLabel = loc.rackNumber || loc.rackName;
@@ -1284,7 +1311,7 @@
           const showRackBtn = document.createElement("button");
           showRackBtn.type = "button";
           showRackBtn.className = "button button-secondary show-rack-btn";
-          showRackBtn.textContent = "Show It in the Rack Layout";
+          showRackBtn.textContent = t("results.showInRack");
           showRackBtn.addEventListener("click", function () {
             window.YarnRackLayout.showCodeInLayout(searchedCode);
           });
@@ -1313,15 +1340,15 @@
       card.className = "result-card";
       const badge = document.createElement("span");
       badge.className = "match-count match-count--" + record.category.status;
-      badge.textContent = record.category.label;
+      badge.textContent = t("results.status." + record.category.status);
       const details = document.createElement("dl");
       const codeTerm = document.createElement("dt");
-      codeTerm.textContent = "Yarn Code";
+      codeTerm.textContent = t("results.yarnCode");
       const codeValue = document.createElement("dd");
       codeValue.textContent = record.code;
       details.append(codeTerm, codeValue);
       const sheetTerm = document.createElement("dt");
-      sheetTerm.textContent = "Worksheet";
+      sheetTerm.textContent = t("results.worksheet");
       const sheetValue = document.createElement("dd");
       sheetValue.textContent = record.category.sheet;
       details.append(sheetTerm, sheetValue);
@@ -1332,14 +1359,14 @@
         ? window.YarnRackLayout.extractMainYarnCode(record.code)
         : "";
       const mainCodeTerm = document.createElement("dt");
-      mainCodeTerm.textContent = "Main Yarn Code";
+      mainCodeTerm.textContent = t("results.mainYarnCode");
       const mainCodeDd = document.createElement("dd");
       mainCodeDd.textContent = mainCodeValue || "—";
       const rackTerm = document.createElement("dt");
-      rackTerm.textContent = "Rack Number";
+      rackTerm.textContent = t("results.rackNumber");
       const rackValue = document.createElement("dd");
       const floorTerm = document.createElement("dt");
-      floorTerm.textContent = "Floor";
+      floorTerm.textContent = t("results.floor");
       const floorValue = document.createElement("dd");
       if (rackLocations.length) {
         rackValue.textContent = Array.from(new Set(rackLocations.map(function (loc) { return loc.rackNumber || loc.rackName; }))).join(", ");
@@ -1348,7 +1375,7 @@
           return rackLocations.length > 1 ? rLabel + ": " + loc.floorName : loc.floorName;
         }).join(" · ");
       } else {
-        rackValue.textContent = "Rack Not Assigned";
+        rackValue.textContent = t("results.rackNotAssigned");
         rackValue.className = "rack-not-assigned";
         floorValue.textContent = "—";
       }
@@ -1356,7 +1383,7 @@
       let stockValueElement = null;
       displayFields.forEach(function (field) {
         const term = document.createElement("dt");
-        term.textContent = field.label;
+        term.textContent = t("field." + field.label);
         const value = document.createElement("dd");
         value.textContent = record.details[field.label];
         if (field.header === "actualstockcheck") {
@@ -1369,7 +1396,7 @@
         const showRackBtn = document.createElement("button");
         showRackBtn.type = "button";
         showRackBtn.className = "button button-secondary show-rack-btn";
-        showRackBtn.textContent = "Show It in the Rack Layout";
+        showRackBtn.textContent = t("results.showInRack");
         showRackBtn.addEventListener("click", function () {
           window.YarnRackLayout.showCodeInLayout(record.code);
         });
@@ -1567,7 +1594,7 @@
 
       if (!isSteady) {
         stableSinceMs = 0;
-        setQualityBanner("Hold steady…", "warn");
+        setQualityBanner(t("scan.holdSteady"), "warn");
         return;
       }
 
@@ -1579,27 +1606,27 @@
         const frameHash = prep.computeFrameHash(frame);
         const isDuplicate = lastCapturedHash && prep.hammingDistance(frameHash, lastCapturedHash) <= 4;
         if (isDuplicate) {
-          setQualityBanner("Same label — move to next or tap shutter", "idle");
+          setQualityBanner(t("scan.sameLabel"), "idle");
           return;
         }
         if (heldMs >= 900) {
           stableSinceMs = 0;
           lastCapturedHash = frameHash;
-          setQualityBanner("Capturing…", "ready");
+          setQualityBanner(t("scan.capturing"), "ready");
           runCaptureAndRecognize(frame);
           return;
         }
         const pct = Math.min(100, Math.round((heldMs / 900) * 100));
-        setQualityBanner("Text detected — auto-capture " + pct + "%", "ready");
+        setQualityBanner(t("scan.autoCapturePct", { pct: pct }), "ready");
       } else {
-        setQualityBanner("Readable text detected — tap shutter", "ready");
+        setQualityBanner(t("scan.readableDetected"), "ready");
       }
     }, 260);
   }
 
   function showProcessing(message) {
     if (!ocrProcessingIndicator) return;
-    ocrProcessingText.textContent = message || "Processing image…";
+    ocrProcessingText.textContent = message || t("scan.processingDefault");
     ocrProcessingIndicator.hidden = false;
   }
 
@@ -1680,7 +1707,7 @@
           chip.addEventListener("click", function () {
             codeInput.value = item.code;
             lookup(item.code);
-            setStatus(cameraStatus, "Applied workbook suggestion: " + item.code, false);
+            setStatus(cameraStatus, t("scan.suggestionApplied", { code: item.code }), false);
           });
           ocrSuggestions.appendChild(chip);
         });
@@ -1709,7 +1736,7 @@
     captureCameraButton.hidden = true;
     stopCameraButton.hidden = true;
     if (cameraWindow.open) cameraWindow.close();
-    setStatus(cameraStatus, "Camera is off.", false);
+    setStatus(cameraStatus, t("scan.cameraOff"), false);
     if (!cameraStarting && !handlingCapture) startCameraButton.focus();
   }
 
@@ -1796,9 +1823,9 @@
     startCameraButton.disabled = true;
     clearPhoto();
     cameraPreview.hidden = false;
-    startCameraButton.textContent = "Scan yarn code";
+    startCameraButton.textContent = t("scan.startCamera");
     lastCapturedHash = null;
-    setStatus(cameraStatus, "Starting camera…", false);
+    setStatus(cameraStatus, t("scan.startingCamera"), false);
     try {
       cameraWindow.showModal();
       reader.classList.add("active");
@@ -1821,12 +1848,12 @@
       requestAnimationFrame(updateGuide);
       await updateTorchAvailability();
       startLiveMonitor();
-      setStatus(cameraStatus, "Fit the yarn code inside the box, then hold steady or tap the red button.", false);
+      setStatus(cameraStatus, t("scan.cameraFitHint"), false);
       captureCameraButton.focus();
     } catch (error) {
       stopCamera();
       reader.classList.remove("active");
-      setStatus(cameraStatus, "Could not start the camera. Allow camera access in your browser settings and try again. " + error.message, true);
+      setStatus(cameraStatus, t("scan.cameraStartError", { message: error.message }), true);
     } finally {
       cameraStarting = false;
       startCameraButton.disabled = false;
@@ -1839,7 +1866,7 @@
       throw new Error("OCR engine module did not load.");
     }
     const modeToUse = forcedMode || ocrMode || "auto";
-    showProcessing("Preparing image for recognition…");
+    showProcessing(t("scan.processingPrepare"));
     const result = await window.YarnOcrEngine.recognize(photo, {
       mode: modeToUse,
       lang: ocrLang,
@@ -1858,36 +1885,37 @@
       capturedPhoto.src = photoUrl;
     }
 
+    lastOcrResult = result;
     renderReviewPanel(result);
 
     if (result.matches.size > 1) {
-      setStatus(cameraStatus, "More than one workbook code was detected: " + Array.from(result.matches.values()).join(", ") + ". Retake the photo with one code or enter it manually.", true);
+      setStatus(cameraStatus, t("scan.ocrMultiMatch", { codes: Array.from(result.matches.values()).join(", ") }), true);
       return;
     }
 
     const code = result.code;
     if (!code) {
       const errPrefix = result.errors.length ? result.errors.join(" ") + " Check your internet connection. " : "";
-      setStatus(cameraStatus, errPrefix + "No unique yarn code was found. Try Retry Handwriting, improve lighting, retake, or type the code manually.", true);
+      setStatus(cameraStatus, t("scan.ocrNoCode", { prefix: errPrefix }), true);
       return;
     }
 
     codeInput.value = code;
     lookup(code);
     if (result.matches.size === 1) {
-      const orientationNote = result.orientation ? " (auto-rotated " + result.orientation + "°)" : "";
+      const orientationNote = result.orientation ? t("scan.ocrAutoRotated", { deg: result.orientation }) : "";
       setStatus(
         cameraStatus,
-        (result.errors.length ? result.errors.join(" ") + " " : "") + "Code detected via " + result.engineLabel + orientationNote + ". Verify against the label.",
+        t("scan.ocrDetected", {
+          prefix: result.errors.length ? result.errors.join(" ") + " " : "",
+          engine: result.engineLabel,
+          orientation: orientationNote
+        }),
         result.errors.length > 0
       );
     } else {
       const errPrefix = result.errors.length ? result.errors.join(" ") + " Check your internet connection. " : "";
-      setStatus(
-        cameraStatus,
-        errPrefix + "Detected code not found in the workbook. Check the suggestions below, retry handwriting, or edit it manually.",
-        true
-      );
+      setStatus(cameraStatus, t("scan.ocrNotFound", { prefix: errPrefix }), true);
     }
     if (!result.errors.length) resultsPanel.scrollIntoView({ block: "start", behavior: "auto" });
   }
@@ -1907,7 +1935,7 @@
     resultsPanel.hidden = true;
     clearReviewPanel();
     codeInput.value = "";
-    setStatus(cameraStatus, "Taking photo…", false);
+    setStatus(cameraStatus, t("scan.takingPhoto"), false);
     try {
       const photo = preCapturedCanvas || captureFrame();
       lastCapturedCanvas = photo;
@@ -1921,14 +1949,14 @@
       capturedPhoto.hidden = false;
       cameraPreview.hidden = true;
       photoReader.classList.add("active");
-      startCameraButton.textContent = "Retake photo";
+      startCameraButton.textContent = t("scan.retakePhoto");
 
       await processPhotoWithOcr(photo, ocrMode);
     } catch (error) {
       hideProcessing();
       const message = error && error.message ? error.message : String(error);
       if (cameraStream) stopCamera();
-      setStatus(cameraStatus, "Could not read the label text. " + message + " Retake the photo or enter the code manually.", true);
+      setStatus(cameraStatus, t("scan.ocrErrorRead", { message: message }), true);
     } finally {
       handlingCapture = false;
       hideProcessing();
@@ -1948,7 +1976,7 @@
     ocrRetryHandwritingBtn.addEventListener("click", async function () {
       if (handlingCapture || !lastCapturedCanvas) return;
       if (!workbook || !records.length) {
-        setStatus(fileStatus, "Load a workbook before retrying recognition.", true);
+        setStatus(fileStatus, t("workbook.loadBeforeRetry"), true);
         return;
       }
       handlingCapture = true;
@@ -1958,7 +1986,7 @@
         await processPhotoWithOcr(lastCapturedCanvas, "handwriting");
       } catch (error) {
         const message = error && error.message ? error.message : String(error);
-        setStatus(cameraStatus, "Handwriting retry failed: " + message, true);
+        setStatus(cameraStatus, t("scan.ocrRetryError", { message: message }), true);
       } finally {
         handlingCapture = false;
         hideProcessing();
@@ -1976,4 +2004,40 @@
     event.preventDefault();
     if (!cameraStarting && !handlingCapture) stopCamera();
   });
+
+  if (window.YarnI18n && typeof window.YarnI18n.onChange === "function") {
+    window.YarnI18n.onChange(function () {
+      updateExportButton();
+      if (lastWorkbookInfo) {
+        workbookSummary.textContent = t("workbook.summary", {
+          sheets: lastWorkbookInfo.sheets.join(" · "),
+          count: lastWorkbookInfo.rowsRead
+        });
+        const modeNote = lastWorkbookInfo.hasHandle ? t("workbook.modeAutoSave") : t("workbook.modeExport");
+        setStatus(
+          fileStatus,
+          lastWorkbookInfo.restoredCount > 0
+            ? t("workbook.loadedRestored", {
+              name: lastWorkbookInfo.name,
+              count: lastWorkbookInfo.restoredCount,
+              mode: modeNote
+            })
+            : t("workbook.loaded", { name: lastWorkbookInfo.name, mode: modeNote }),
+          false
+        );
+      } else if (!workbook) {
+        setStatus(fileStatus, t("workbook.noFile"), false);
+      }
+      if (activeQuickView) renderQuickView();
+      if (!resultsPanel.hidden && lastLookupCode) {
+        lookup(lastLookupCode, lastLookupOptions || undefined);
+      }
+      if (!cameraStream) {
+        startCameraButton.textContent = lastCapturedCanvas ? t("scan.retakePhoto") : t("scan.startCamera");
+        if (!lastOcrResult) {
+          setStatus(cameraStatus, t("scan.cameraOff"), false);
+        }
+      }
+    });
+  }
 }());

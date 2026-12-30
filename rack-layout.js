@@ -543,7 +543,10 @@
     dom.statFloors.textContent = String(stats.totalFloors);
     dom.statOccupied.textContent = String(stats.occupiedFloors);
     dom.statAvailable.textContent = String(stats.availableFloors);
-    const metaParts = ["Last updated: " + formatTimestamp(savedLayout.updatedAt)];
+    const updatedLabel = window.YarnI18n
+      ? window.YarnI18n.t("wms.lastUpdated", { time: formatTimestamp(savedLayout.updatedAt) })
+      : ("Last updated: " + formatTimestamp(savedLayout.updatedAt));
+    const metaParts = [updatedLabel];
     if (cloudVersion > 0) metaParts.push("v" + cloudVersion);
     if (lastModifiedBy) metaParts.push("by " + lastModifiedBy);
     dom.updatedAtEl.textContent = metaParts.join(" · ");
@@ -2159,7 +2162,12 @@
     historyFuture = [];
     hasUnsavedChanges = false;
     editMode = false;
-    setStatus("View Mode active — layout is read-only to prevent accidental changes.", "");
+    setStatus(
+      window.YarnI18n
+        ? window.YarnI18n.t("wms.status.viewReadOnly")
+        : "View Mode active — layout is read-only to prevent accidental changes.",
+      ""
+    );
     renderAll();
     return true;
   }
@@ -2230,13 +2238,14 @@
 
   function renderSyncStatus(syncInfo) {
     if (!dom || !dom.syncBtn || !dom.syncLabel) return;
+    const tFn = window.YarnI18n ? window.YarnI18n.t : null;
     const labels = {
-      local: "Local Only",
-      synced: "Synced",
-      saving: "Saving…",
-      syncing: "Syncing…",
-      offline: "Offline",
-      error: "Sync Error"
+      local: tFn ? tFn("wms.sync.local") : "Local Only",
+      synced: tFn ? tFn("wms.sync.synced") : "Synced",
+      saving: tFn ? tFn("wms.sync.saving") : "Saving…",
+      syncing: tFn ? tFn("wms.sync.syncing") : "Syncing…",
+      offline: tFn ? tFn("wms.sync.offline") : "Offline",
+      error: tFn ? tFn("wms.sync.error") : "Sync Error"
     };
     const st = (syncInfo && syncInfo.state) || "local";
     dom.syncBtn.className = "wms-sync-badge wms-sync-badge--" + st;
@@ -2879,10 +2888,18 @@
         }
       });
       dom.syncDisconnectBtn.addEventListener("click", function () {
-        if (!window.confirm("Disconnect this device from cloud sync and switch to Local Only mode?")) return;
+        const confirmMsg = window.YarnI18n
+          ? window.YarnI18n.t("wms.confirm.disconnect")
+          : "Disconnect this device from cloud sync and switch to Local Only mode?";
+        if (!window.confirm(confirmMsg)) return;
         window.YarnRackSync.disconnect();
         dom.syncDialog.close();
-        setStatus("Disconnected from cloud sync (Local Only mode).", "");
+        setStatus(
+          window.YarnI18n
+            ? window.YarnI18n.t("wms.status.disconnected")
+            : "Disconnected from cloud sync (Local Only mode).",
+          ""
+        );
       });
       dom.syncForm.addEventListener("submit", async function (event) {
         event.preventDefault();
@@ -2965,6 +2982,22 @@
     document.addEventListener("DOMContentLoaded", init);
   } else {
     init();
+  }
+
+  if (window.YarnI18n && typeof window.YarnI18n.onChange === "function") {
+    window.YarnI18n.onChange(function () {
+      if (!dom) return;
+      updateSummaryCards();
+      if (window.YarnRackSync && typeof window.YarnRackSync.getState === "function") {
+        renderSyncStatus(window.YarnRackSync.getState());
+      }
+      if (!editMode) {
+        setStatus(window.YarnI18n.t("wms.status.viewActive"), "");
+      }
+      if (dom.layoutView && !dom.layoutView.hidden) {
+        renderAll();
+      }
+    });
   }
 
   window.YarnRackLayout = {
